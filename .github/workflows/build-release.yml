@@ -55,26 +55,23 @@ jobs:
             CYRUS-arm64-debug.apk
             CYRUS-debug.apk
 
-      - name: Publish GitHub Release v1.1.1
+      - name: Publish GitHub Release v1.1.2
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.1
-          name: C.Y.R.U.S. v1.1.1 (Stability Mode — Crash Fixes & Crash Reporter)
+          tag_name: v1.1.2
+          name: C.Y.R.U.S. v1.1.2 (Critical Crash Fix — SpeechRecognizer StackOverflow)
           files: |
             CYRUS-arm64-debug.apk
             CYRUS-debug.apk
           body: |
-            ## C.Y.R.U.S. v1.1.1 — Stability Mode
+            ## C.Y.R.U.S. v1.1.2 — Critical Voice Crash Fix
 
-            ### What's Fixed
-            - **Removed all flashy animations** for baseline stability: static minimal status orb, static floating button, static waveform bar, and removed the full-screen edge glow overlay window.
-            - **Crash fixes across native wake word, voice & overlay**:
-              - Synchronized all `sherpa-onnx` native calls (`nativeLock` + `closed` guard), stopped per-loop threshold hot-swapping, and wrapped native/audio calls in `Throwable` catches to prevent native use-after-free crashes.
-              - Defaulted **Wake Word (`"Hey Cyrus"`)** and **Edge Glow** to **OFF** on fresh install for crash-free startup (you can toggle wake word on in Settings once you've verified baseline stability).
-              - Hardened `SpeechRecognizer` against OEM exceptions and automatically resets stuck `ERROR_RECOGNIZER_BUSY` / `ERROR_CLIENT` instances.
-              - Hardened `JarvisOverlayService` foreground startup (`SPECIAL_USE` type on Android 14+) and wrapped `OverlayServiceController` and app coroutines against `Throwable`.
-            - **In-App Crash Reporter**: Automatically saves the last uncaught stack trace locally (`filesDir/last_crash.txt`, never uploaded) and displays a banner with **Copy** & **Dismiss** buttons inside the app.
-            - **OpenRouter Key Sanitization & Privacy Hint**: Strips accidental `Bearer ` prefixes, quotes, and newlines when saving/sending keys, and clearly hints about `openrouter.ai/settings/privacy` on HTTP 404 data-policy errors.
+            Thanks to the new in-app **Crash Reporter**, we pinpointed the exact crash immediately!
+
+            ### Root Cause & Fix
+            - **Fixed `StackOverflowError` in `JarvisSpeechRecognizer`**: Inside Android's `RecognitionListener`, `onRmsChanged(normalized)` (plus `onEndOfSpeech`, `onError`, and `onResults`) accidentally resolved to the listener's own `onRmsChanged(Float)` override instead of the outer callback lambda, causing infinite recursion the instant voice listening started.
+            - Qualified all callback invocations (`this@JarvisSpeechRecognizer.onRmsChanged.invoke(...)` and `this@JarvisSpeechRecognizer.onError.invoke(...)`) and verified the compiled bytecode directly.
+            - Includes all `v1.1.1` Stability Mode fixes, minimal static UI, OpenRouter key sanitization + 404 privacy hint, and local Crash Reporter.
 
             ### Downloads
             - **`CYRUS-arm64-debug.apk`** (recommended for modern Android phones & tablets — `arm64-v8a`)

@@ -124,19 +124,19 @@ class JarvisSpeechRecognizer(
                     override fun onRmsChanged(rmsdB: Float) {
                         // Android SpeechRecognizer reports roughly [-2..10] dB
                         val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-                        onRmsChanged(normalized)
+                        this@JarvisSpeechRecognizer.onRmsChanged.invoke(normalized)
                     }
 
                     override fun onBufferReceived(buffer: ByteArray?) {}
 
                     override fun onEndOfSpeech() {
-                        onRmsChanged(0f)
+                        this@JarvisSpeechRecognizer.onRmsChanged.invoke(0f)
                     }
 
                     override fun onError(error: Int) {
                         _isListening.value = false
                         onListeningStateChanged(false)
-                        onRmsChanged(0f)
+                        this@JarvisSpeechRecognizer.onRmsChanged.invoke(0f)
                         if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
                             error == SpeechRecognizer.ERROR_CLIENT
                         ) {
@@ -153,19 +153,19 @@ class JarvisSpeechRecognizer(
                             SpeechRecognizer.ERROR_CLIENT -> "Speech recognition reset. Tap to try again." to true
                             else -> "Voice input error ($error)." to false
                         }
-                        onError(message, isNoSpeech)
+                        this@JarvisSpeechRecognizer.onError.invoke(message, isNoSpeech)
                     }
 
                     override fun onResults(results: Bundle?) {
                         _isListening.value = false
                         onListeningStateChanged(false)
-                        onRmsChanged(0f)
+                        this@JarvisSpeechRecognizer.onRmsChanged.invoke(0f)
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val raw = matches?.firstOrNull()?.trim().orEmpty()
                         if (raw.isNotEmpty()) {
                             onFinalResult(applyAutoPunctuation(raw))
                         } else {
-                            onError("I didn't catch that.", true)
+                            this@JarvisSpeechRecognizer.onError.invoke("I didn't catch that.", true)
                         }
                     }
 
