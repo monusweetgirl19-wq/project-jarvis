@@ -74,6 +74,20 @@ class WakeWordEngine(
         stopLoop()
     }
 
+    suspend fun pauseAndAwait(timeoutMs: Long = 450L) {
+        paused = true
+        val job = loopJob
+        loopJob = null
+        _isRunning.value = false
+        onMicLevel(0f)
+        if (job != null && job.isActive) {
+            job.cancel()
+            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                job.join()
+            }
+        }
+    }
+
     fun resume() {
         paused = false
         if (loopJob?.isActive != true && PermissionHelper.hasMicrophonePermission(context)) {

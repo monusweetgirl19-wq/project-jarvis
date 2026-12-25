@@ -1,7 +1,7 @@
 package com.jarvis.app
 
 import android.app.Application
-import android.content.Intent
+import com.jarvis.ai.ApiKeyCheckResult
 import com.jarvis.ai.DataStoreModelPersistence
 import com.jarvis.ai.JarvisAiCoordinator
 import com.jarvis.ai.LocalAiEngine
@@ -13,7 +13,6 @@ import com.jarvis.core.ConnectionStatus
 import com.jarvis.core.JarvisCommand
 import com.jarvis.core.JarvisLogger
 import com.jarvis.core.JarvisPrompts
-import com.jarvis.core.JarvisSettings
 import com.jarvis.core.JarvisStateHolder
 import com.jarvis.core.NetworkMonitor
 import com.jarvis.core.PermissionHelper
@@ -23,15 +22,16 @@ import com.jarvis.deviceintegration.DeviceActionExecutor
 import com.jarvis.deviceintegration.DeviceCommandParser
 import com.jarvis.memory.JarvisDatabase
 import com.jarvis.memory.MemoryRepository
-import com.jarvis.overlay.JarvisOverlayService
 import com.jarvis.overlay.OverlayServiceController
 import com.jarvis.voice.JarvisSpeechRecognizer
 import com.jarvis.voice.JarvisTextToSpeech
 import com.jarvis.wakeword.WakeWordEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -66,8 +66,13 @@ class JarvisApplication : Application() {
     lateinit var wakeWordEngine: WakeWordEngine
         private set
 
+    // Tracks actual authenticated OpenRouter /api/v1/key result (null = not yet verified)
+    private val keyValidState = MutableStateFlow<Boolean?>(null)
+
     @Volatile
     private var suppressAutoListenOnce = false
+    private var activationJob: Job? = null
+    private var watchdogJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -105,9 +110,12 @@ class JarvisApplication : Application() {
                 handleUserInput(finalText, speakResponse = true)
             },
             onRmsChanged = { level ->
-                JarvisStateHolder.setAudioLevel(level)
+                if (JarvisStateHolder.assistantState.value == AssistantState.LISTENING) {
+                    JarvisStateHolder.setAudioLevel(level)
+                }
             },
             onError = { message, isQuietNoSpeech ->
+                cancelWatchdog()
                 JarvisStateHolder.setPartialTranscript("")
                 if (isQuietNoSpeech) {
                     JarvisStateHolder.setAssistantState(AssistantState.IDLE, message)
@@ -116,7 +124,7 @@ class JarvisApplication : Application() {
                     ActivationSoundPlayer.playErrorTone()
                     JarvisStateHolder.setError(message)
                     appScope.launch {
-                        delay(3200)
+                        delay(2800)
                         if (JarvisStateHolder.assistantState.value == AssistantState.ERROR) {
                             JarvisStateHolder.clearError()
                             resumeWakeWordIfEligible()
@@ -127,6 +135,7 @@ class JarvisApplication : Application() {
             onListeningStateChanged = { listening ->
                 if (listening) {
                     JarvisStateHolder.setAssistantState(AssistantState.LISTENING, "Listening…")
+                    armWatchdog(20_000L)
                 }
             }
         )
@@ -134,6 +143,7 @@ class JarvisApplication : Application() {
         textToSpeech = JarvisTextToSpeech(
             context = this,
             onSpeakingStarted = {
+                cancelWatchdog()
                 JarvisStateHolder.setAssistantState(AssistantState.SPEAKING, "Speaking…")
             },
             onSpeakingFinished = {
@@ -152,7 +162,9 @@ class JarvisApplication : Application() {
                 }
             },
             onSpeechEnergy = { energy ->
-                JarvisStateHolder.setAudioLevel(energy)
+                if (JarvisStateHolder.assistantState.value == AssistantState.SPEAKING) {
+                    JarvisStateHolder.setAudioLevel(energy)
+                }
             },
             onError = { err ->
                 JarvisLogger.w(TAG, "TTS error: $err")
@@ -166,13 +178,9 @@ class JarvisApplication : Application() {
                     onWakeWordTriggered()
                 }
             },
-            onMicLevel = { level ->
-                if (JarvisStateHolder.assistantState.value == AssistantState.IDLE &&
-                    !JarvisStateHolder.isUiVisible.value
-                ) {
-                    // Keep idle bubble subtly alive without draining GPU
-                    JarvisStateHolder.setAudioLevel((level * 0.4f).coerceIn(0f, 0.35f))
-                }
+            onMicLevel = {
+                // Intentionally do NOT pump mic RMS into global StateFlow during IDLE
+                // to prevent unnecessary overlay/UI redraws and battery drain.
             },
             onStatusError = { error ->
                 JarvisLogger.w(TAG, "Wake word issue: $error")
@@ -187,9 +195,29 @@ class JarvisApplication : Application() {
             observeCommands()
             startCooldownRecoveryLoop()
             if (networkMonitor.isOnline.value) {
-                modelFallbackManager.refreshFreeModels(keyStore.getApiKey().ifBlank { null })
+                val existingKey = keyStore.getApiKey()
+                if (existingKey.isNotBlank()) {
+                    verifyStoredKey(existingKey)
+                }
+                modelFallbackManager.refreshFreeModels(existingKey.ifBlank { null })
             }
         }
+    }
+
+    fun setKeyValidationState(isValid: Boolean?) {
+        keyValidState.value = isValid
+    }
+
+    suspend fun verifyStoredKey(apiKey: String): ApiKeyCheckResult {
+        val result = openRouterClient.validateApiKey(apiKey)
+        when (result) {
+            is ApiKeyCheckResult.Valid -> keyValidState.value = true
+            is ApiKeyCheckResult.Invalid -> keyValidState.value = false
+            is ApiKeyCheckResult.NetworkFailure -> {
+                // Keep prior validation status during transient network issues
+            }
+        }
+        return result
     }
 
     private fun observeSystemState() {
@@ -198,55 +226,56 @@ class JarvisApplication : Application() {
                 settingsRepository.settingsFlow,
                 networkMonitor.isOnline,
                 keyStore.hasApiKey,
-                modelFallbackManager.activeModelId
-            ) { settings, online, hasKey, activeModel ->
-                Triple(settings, online to hasKey, activeModel)
-            }.collect { (settings, netAndKey, activeModel) ->
-                val (online, hasKey) = netAndKey
-                JarvisStateHolder.updateSettingsSnapshot(settings)
+                modelFallbackManager.activeModelId,
+                keyValidState
+            ) { settings, online, hasKey, activeModel, keyValid ->
+                SystemSnapshot(settings, online, hasKey, activeModel, keyValid)
+            }.collect { snap ->
+                JarvisStateHolder.updateSettingsSnapshot(snap.settings)
 
                 // Sync TTS settings
                 textToSpeech.applyVoicePreferences(
-                    voiceName = settings.preferredVoiceName,
-                    preferBritishEnglish = settings.preferBritishEnglish,
-                    rate = settings.speechRate,
-                    pitch = settings.speechPitch
+                    voiceName = snap.settings.preferredVoiceName,
+                    preferBritishEnglish = snap.settings.preferBritishEnglish,
+                    rate = snap.settings.speechRate,
+                    pitch = snap.settings.speechPitch
                 )
 
                 // Sync wake word threshold
-                wakeWordEngine.setThreshold(settings.wakeWordThreshold())
+                wakeWordEngine.setThreshold(snap.settings.wakeWordThreshold())
 
-                // Compute connection status pill
+                // Compute honest connection status pill (checks real key validation!)
                 val status = when {
-                    settings.offlineAiMode -> ConnectionStatus.LOCAL_MODE
-                    !online -> ConnectionStatus.OFFLINE
-                    !hasKey -> ConnectionStatus.NO_API_KEY
+                    snap.settings.offlineAiMode -> ConnectionStatus.LOCAL_MODE
+                    !snap.online -> ConnectionStatus.OFFLINE
+                    !snap.hasKey -> ConnectionStatus.NO_API_KEY
+                    snap.keyValid == false -> ConnectionStatus.NO_API_KEY
                     else -> ConnectionStatus.ONLINE
                 }
                 JarvisStateHolder.setConnectionStatus(status)
 
                 val displayModel = when {
-                    settings.offlineAiMode || !online || !hasKey -> LocalAiEngine.MODEL_ID
-                    !activeModel.isNullOrBlank() -> activeModel
-                    else -> "Auto Free"
+                    snap.settings.offlineAiMode || !snap.online || !snap.hasKey || snap.keyValid == false -> LocalAiEngine.MODEL_ID
+                    !snap.activeModel.isNullOrBlank() -> snap.activeModel
+                    else -> "openrouter/free"
                 }
                 JarvisStateHolder.setActiveModel(displayModel)
 
                 // Sync wake word engine running state
                 val state = JarvisStateHolder.assistantState.value
-                val shouldRunWakeWord = settings.wakeWordEnabled &&
+                val shouldRunWakeWord = snap.settings.wakeWordEnabled &&
                     PermissionHelper.hasMicrophonePermission(this@JarvisApplication) &&
                     state == AssistantState.IDLE
                 if (shouldRunWakeWord && !wakeWordEngine.isRunning.value) {
                     wakeWordEngine.start()
                     JarvisStateHolder.setWakeWordListening(true)
-                } else if (!settings.wakeWordEnabled && wakeWordEngine.isRunning.value) {
+                } else if (!snap.settings.wakeWordEnabled && wakeWordEngine.isRunning.value) {
                     wakeWordEngine.stop()
                     JarvisStateHolder.setWakeWordListening(false)
                 }
 
                 // Sync foreground overlay service
-                if (settings.floatingBubbleEnabled && PermissionHelper.hasOverlayPermission(this@JarvisApplication)) {
+                if (snap.settings.floatingBubbleEnabled && PermissionHelper.hasOverlayPermission(this@JarvisApplication)) {
                     if (!JarvisStateHolder.isOverlayServiceRunning.value) {
                         OverlayServiceController.start(this@JarvisApplication)
                     }
@@ -259,7 +288,7 @@ class JarvisApplication : Application() {
         appScope.launch {
             JarvisStateHolder.commands.collect { cmd ->
                 when (cmd) {
-                    JarvisCommand.ActivateFromBubble -> triggerAnimatedActivation(greetOnly = false)
+                    JarvisCommand.ActivateFromBubble -> onOverlayOrbActivated(playChime = true)
                     JarvisCommand.ActivateFromWakeWord -> onWakeWordTriggered()
                     JarvisCommand.ToggleListening -> toggleListening()
                     JarvisCommand.StopSpeaking -> stopSpeaking()
@@ -285,78 +314,100 @@ class JarvisApplication : Application() {
         }
     }
 
+    /**
+     * Hands-free wake word flow (NEVER opens MainActivity!):
+     *  1. Release AudioRecord cleanly via pauseAndAwait().
+     *  2. Switch floating orb to THINKING animation + subtle chime.
+     *  3. Light up the screen edges (LISTENING) and capture speech directly in background.
+     */
     fun onWakeWordTriggered() {
-        JarvisLogger.i(TAG, "Activating JARVIS from wake word")
-        JarvisStateHolder.triggerWakePulse()
-        wakeWordEngine.pause()
-        JarvisStateHolder.setWakeWordListening(false)
-        JarvisStateHolder.setAssistantState(AssistantState.ACTIVATING, "Online — listening…")
-        ActivationSoundPlayer.playWakeChime()
+        JarvisLogger.i(TAG, "Wake word detected — activating orb in background (no app launch)")
+        onOverlayOrbActivated(playChime = true)
+    }
 
-        // Surface UI smoothly when woken hands-free
-        val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(JarvisOverlayService.EXTRA_AUTO_LISTEN, true)
-            putExtra(JarvisOverlayService.EXTRA_FROM_OVERLAY, true)
-        }
-        runCatching { startActivity(intent) }
+    private fun onOverlayOrbActivated(playChime: Boolean) {
+        if (activationJob?.isActive == true) return
+        activationJob = appScope.launch {
+            // If already speaking, interrupt speech cleanly
+            if (JarvisStateHolder.assistantState.value == AssistantState.SPEAKING) {
+                suppressAutoListenOnce = true
+                textToSpeech.stop()
+            }
+            // Show thinking animation on the orb first while releasing AudioRecord safely
+            JarvisStateHolder.setAssistantState(AssistantState.PROCESSING, "Waking up…")
+            JarvisStateHolder.setWakeWordListening(false)
+            if (playChime) ActivationSoundPlayer.playWakeChime()
 
-        appScope.launch {
-            delay(380L)
-            startVoiceListening(playChime = false)
+            wakeWordEngine.pauseAndAwait(timeoutMs = 500L)
+            // Small hardware settle prevents AudioRecord -> SpeechRecognizer collision crashes
+            delay(140L)
+
+            // Light up screen edges & begin listening directly over current app
+            JarvisStateHolder.triggerWakePulse()
+            startVoiceListeningInternal()
         }
     }
 
     fun triggerAnimatedActivation(greetOnly: Boolean = false) {
-        JarvisStateHolder.triggerWakePulse()
-        ActivationSoundPlayer.playWakeChime()
-        JarvisStateHolder.setAssistantState(AssistantState.ACTIVATING, "Systems online")
-        wakeWordEngine.pause()
-        JarvisStateHolder.setWakeWordListening(false)
-
-        appScope.launch {
-            delay(350L)
-            if (greetOnly) {
+        if (greetOnly) {
+            JarvisStateHolder.triggerWakePulse()
+            ActivationSoundPlayer.playWakeChime()
+            JarvisStateHolder.setAssistantState(AssistantState.ACTIVATING, "Systems online")
+            appScope.launch {
+                wakeWordEngine.pauseAndAwait(timeoutMs = 450L)
                 textToSpeech.speak(JarvisPrompts.timeAwareGreeting())
-            } else {
-                startVoiceListening(playChime = false)
             }
+        } else {
+            onOverlayOrbActivated(playChime = true)
         }
     }
 
     fun toggleListening() {
         when (JarvisStateHolder.assistantState.value) {
             AssistantState.LISTENING -> {
+                cancelWatchdog()
                 speechRecognizer.stopListening()
                 JarvisStateHolder.setAssistantState(AssistantState.IDLE, "Standing by")
                 resumeWakeWordIfEligible()
             }
             AssistantState.SPEAKING -> {
-                // Allow interrupting JARVIS mid-sentence to speak immediately
                 suppressAutoListenOnce = true
                 textToSpeech.stop()
-                startVoiceListening(playChime = true)
+                onOverlayOrbActivated(playChime = true)
             }
-            else -> startVoiceListening(playChime = true)
+            else -> onOverlayOrbActivated(playChime = true)
         }
     }
 
     fun startVoiceListening(playChime: Boolean = false) {
+        appScope.launch {
+            if (!PermissionHelper.hasMicrophonePermission(this@JarvisApplication)) {
+                JarvisStateHolder.setError("Microphone permission required. Tap Grant in Settings > Privacy.")
+                return@launch
+            }
+            suppressAutoListenOnce = false
+            textToSpeech.stop()
+            wakeWordEngine.pauseAndAwait(timeoutMs = 450L)
+            JarvisStateHolder.setWakeWordListening(false)
+            if (playChime) ActivationSoundPlayer.playListenTick()
+            delay(100L)
+            startVoiceListeningInternal()
+        }
+    }
+
+    private fun startVoiceListeningInternal() {
         if (!PermissionHelper.hasMicrophonePermission(this)) {
             JarvisStateHolder.setError("Microphone permission required. Tap Grant in Settings > Privacy.")
             return
         }
-        suppressAutoListenOnce = false
-        textToSpeech.stop()
-        wakeWordEngine.pause()
-        JarvisStateHolder.setWakeWordListening(false)
-        if (playChime) ActivationSoundPlayer.playListenTick()
         JarvisStateHolder.setAssistantState(AssistantState.LISTENING, "Listening…")
+        armWatchdog(20_000L)
         val lang = if (JarvisStateHolder.settings.value.preferBritishEnglish) "en-GB" else "en-US"
         speechRecognizer.startListening(lang)
     }
 
     fun stopSpeaking() {
+        cancelWatchdog()
         suppressAutoListenOnce = true
         textToSpeech.stop()
         JarvisStateHolder.setAssistantState(AssistantState.IDLE, "Standing by")
@@ -371,7 +422,8 @@ class JarvisApplication : Application() {
         textToSpeech.stop()
         wakeWordEngine.pause()
         JarvisStateHolder.setWakeWordListening(false)
-        JarvisStateHolder.setAssistantState(AssistantState.PROCESSING, "Processing…")
+        JarvisStateHolder.setAssistantState(AssistantState.PROCESSING, "Thinking…")
+        armWatchdog(45_000L)
 
         appScope.launch {
             val settings = settingsRepository.current()
@@ -390,6 +442,7 @@ class JarvisApplication : Application() {
             if (command != null) {
                 val execution = deviceActionExecutor.execute(command)
                 if (execution.handled) {
+                    cancelWatchdog()
                     memoryRepository.addMessage(
                         conversationId = conversationId,
                         role = "assistant",
@@ -414,7 +467,13 @@ class JarvisApplication : Application() {
                 settings = settings,
                 isOnline = networkMonitor.checkCurrentConnectivity()
             )
+            if (reply.modelUsed == "auth-error") {
+                keyValidState.value = false
+            } else if (!reply.isOffline) {
+                keyValidState.value = true
+            }
 
+            cancelWatchdog()
             memoryRepository.addMessage(
                 conversationId = conversationId,
                 role = "assistant",
@@ -444,7 +503,9 @@ class JarvisApplication : Application() {
 
     fun refreshFreeModels() {
         appScope.launch {
-            modelFallbackManager.refreshFreeModels(keyStore.getApiKey().ifBlank { null })
+            val key = keyStore.getApiKey()
+            if (key.isNotBlank()) verifyStoredKey(key)
+            modelFallbackManager.refreshFreeModels(key.ifBlank { null })
         }
     }
 
@@ -468,13 +529,41 @@ class JarvisApplication : Application() {
         }
     }
 
+    private fun armWatchdog(timeoutMs: Long) {
+        watchdogJob?.cancel()
+        watchdogJob = appScope.launch {
+            delay(timeoutMs)
+            val state = JarvisStateHolder.assistantState.value
+            if (state == AssistantState.LISTENING || state == AssistantState.PROCESSING) {
+                JarvisLogger.w(TAG, "Watchdog reset from stuck state=$state")
+                speechRecognizer.cancel()
+                JarvisStateHolder.setAssistantState(AssistantState.IDLE, "Timed out — standing by")
+                resumeWakeWordIfEligible()
+            }
+        }
+    }
+
+    private fun cancelWatchdog() {
+        watchdogJob?.cancel()
+        watchdogJob = null
+    }
+
     override fun onTerminate() {
+        cancelWatchdog()
         wakeWordEngine.release()
         speechRecognizer.release()
         textToSpeech.release()
         networkMonitor.stop()
         super.onTerminate()
     }
+
+    private data class SystemSnapshot(
+        val settings: com.jarvis.core.JarvisSettings,
+        val online: Boolean,
+        val hasKey: Boolean,
+        val activeModel: String?,
+        val keyValid: Boolean?
+    )
 
     companion object {
         private const val TAG = "JarvisApp"

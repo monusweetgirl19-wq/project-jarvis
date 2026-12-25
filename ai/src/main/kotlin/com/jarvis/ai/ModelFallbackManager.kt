@@ -111,7 +111,7 @@ class ModelFallbackManager(
 
                 // Keep user-added or previously saved models marked as unverified if missing from discovery
                 val retainedUnverified = _models.value
-                    .filter { it.id !in discoveredIds && !it.id.endsWith(":free") }
+                    .filter { it.id !in discoveredIds && !it.id.endsWith(":free") && it.id != "openrouter/free" }
                     .map { it.copy(isVerifiedFree = false) }
 
                 val merged = (prioritizedDiscovered + retainedUnverified)
@@ -152,10 +152,10 @@ class ModelFallbackManager(
                 }
                 .sortedBy { it.priority }
 
-            // Try non-cooldown models first; if all are cooling down, try the one expiring soonest.
+            // Try non-cooldown models first; cap at 5 attempts per turn so voice never stalls forever.
             val healthy = eligible.filter { !it.isInCooldown(now) }
             val cooling = eligible.filter { it.isInCooldown(now) }.sortedBy { it.cooldownUntilMs }
-            val ordered = if (healthy.isNotEmpty()) healthy else cooling.take(1)
+            val ordered = (if (healthy.isNotEmpty()) healthy else cooling.take(1)).take(5)
             if (autoFallbackEnabled) ordered else ordered.take(1)
         }
 
@@ -306,11 +306,11 @@ class ModelFallbackManager(
     private fun isSafeFreeModel(model: ManagedModel): Boolean {
         // Never allow any model unless verified free via OpenRouter pricing API!
         // Before first network discovery succeeds (e.g., unit test or transient startup failure),
-        // only allow explicitly `:free`-tagged seed IDs.
+        // only allow explicitly `:free`-tagged seed IDs or `openrouter/free`.
         return if (hasVerifiedDiscovery) {
             model.isVerifiedFree
         } else {
-            model.isVerifiedFree || model.id.endsWith(":free")
+            model.isVerifiedFree || model.id == "openrouter/free" || model.id.endsWith(":free")
         }
     }
 
@@ -362,20 +362,28 @@ class ModelFallbackManager(
     companion object {
         private const val TAG = "ModelFallbackManager"
 
+        // Verified live on OpenRouter; `openrouter/free` auto-routes to the best healthy $0 chat model
         private val DEFAULT_SEED_IDS = listOf(
-            "meta-llama/llama-3.3-70b-instruct:free",
-            "google/gemini-2.0-flash-exp:free",
-            "mistralai/mistral-small-3.1-24b-instruct:free",
-            "deepseek/deepseek-chat-v3-0324:free",
-            "qwen/qwen-2.5-72b-instruct:free",
-            "meta-llama/llama-3.2-3b-instruct:free"
+            "openrouter/free",
+            "google/gemma-4-26b-a4b-it:free",
+            "google/gemma-4-31b-it:free",
+            "nvidia/nemotron-3.5-lightning:free",
+            "liquid/lfm-3-1.7b:free",
+            "z-ai/glm-5.3:free",
+            "recursive/flint-v1.1:free",
+            "nvidia/nemotron-3-ultra-550b-a55b:free"
         )
 
         fun defaultSeedModels(): List<ManagedModel> = DEFAULT_SEED_IDS.mapIndexed { index, id ->
+            val label = if (id == "openrouter/free") {
+                "OpenRouter Free Router (Auto)"
+            } else {
+                id.substringAfter('/').substringBefore(':').replace('-', ' ')
+                    .replaceFirstChar { it.uppercase() } + " (Free)"
+            }
             ManagedModel(
                 id = id,
-                displayName = id.substringAfter('/').substringBefore(':').replace('-', ' ')
-                    .replaceFirstChar { it.uppercase() } + " (Free)",
+                displayName = label,
                 priority = index,
                 enabled = true,
                 isVerifiedFree = false,

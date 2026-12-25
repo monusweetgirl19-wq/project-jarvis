@@ -1,7 +1,6 @@
 package com.jarvis.animations
 
 import android.content.Context
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -15,14 +14,18 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * High-performance, touch-transparent, Gemini-style full-screen glowing edge border
- * rendered directly with Android Canvas + SweepGradient.
+ * Ultra-lightweight, GPU hardware-accelerated, touch-transparent Gemini-style edge glow.
  *
- * Automatically stops invalidating when IDLE so background GPU/battery usage is zero.
+ * Uses layered translucent RoundRect strokes + a single cached SweepGradient instead of
+ * software-rendered BlurMaskFilter bitmaps — eliminating full-screen CPU lag, memory spikes,
+ * and OOM crashes on Android phones and tablets.
+ *
+ * Automatically hides itself (`View.GONE`) and stops redrawing when IDLE for zero overhead.
  */
 class EdgeGlowView(context: Context) : View(context) {
 
     private var currentState: AssistantState = AssistantState.IDLE
+    @Volatile
     private var audioLevel: Float = 0f
     private var smoothedLevel: Float = 0f
     private var intensity: Float = 0.85f
@@ -41,13 +44,12 @@ class EdgeGlowView(context: Context) : View(context) {
     private val shaderMatrix = Matrix()
     private var gradient: SweepGradient? = null
     private var lastGradientKey: Int = 0
-    private var outerBlurFilter: BlurMaskFilter? = null
-    private var lastOuterBlurKey: Int = -1
-    private var midBlurFilter: BlurMaskFilter? = null
-    private var lastMidBlurKey: Int = -1
-    private var shockBlurFilter: BlurMaskFilter? = null
-    private var lastShockBlurKey: Int = -1
 
+    // Layered hardware-accelerated stroke paints (no software BlurMaskFilter!)
+    private val wideHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
     private val outerBloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -68,9 +70,10 @@ class EdgeGlowView(context: Context) : View(context) {
     }
 
     init {
-        setLayerType(LAYER_TYPE_SOFTWARE, null) // Required for crisp BlurMaskFilter glow across API 26-35
+        // Hardware-accelerated (never force LAYER_TYPE_SOFTWARE on a full-screen overlay!)
         isClickable = false
         isFocusable = false
+        visibility = GONE
     }
 
     fun updatePalette(primary: Int, secondary: Int, glow: Int) {
@@ -79,7 +82,7 @@ class EdgeGlowView(context: Context) : View(context) {
         secondaryColor = secondary
         glowColor = glow
         lastGradientKey = 0
-        if (currentState != AssistantState.IDLE) invalidate()
+        if (visibility == VISIBLE) invalidate()
     }
 
     fun updateState(state: AssistantState, animEnabled: Boolean, animIntensity: Float) {
@@ -90,7 +93,12 @@ class EdgeGlowView(context: Context) : View(context) {
         if (state == AssistantState.ACTIVATING) {
             wakeBurstStartMs = SystemClock.uptimeMillis()
         }
-        if (changed) {
+        val shouldShow = animEnabled && (state != AssistantState.IDLE || isBurstActive())
+        if (shouldShow && visibility != VISIBLE) {
+            visibility = VISIBLE
+            lastFrameMs = SystemClock.uptimeMillis()
+            invalidate()
+        } else if (changed && visibility == VISIBLE) {
             lastFrameMs = SystemClock.uptimeMillis()
             invalidate()
         }
@@ -101,9 +109,17 @@ class EdgeGlowView(context: Context) : View(context) {
     }
 
     fun triggerWakeBurst() {
+        if (!enabledFlag) return
         wakeBurstStartMs = SystemClock.uptimeMillis()
+        if (visibility != VISIBLE) {
+            visibility = VISIBLE
+        }
+        lastFrameMs = SystemClock.uptimeMillis()
         invalidate()
     }
+
+    private fun isBurstActive(now: Long = SystemClock.uptimeMillis()): Boolean =
+        wakeBurstStartMs > 0L && (now - wakeBurstStartMs) < WAKE_BURST_MS
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -111,24 +127,26 @@ class EdgeGlowView(context: Context) : View(context) {
         val dt = ((now - lastFrameMs).coerceIn(8L, 50L)) / 1000f
         lastFrameMs = now
 
-        val targetAlpha = if (!enabledFlag || currentState == AssistantState.IDLE) 0f else 1f
-        transitionAlpha += (targetAlpha - transitionAlpha) * (dt * 7f).coerceAtMost(1f)
-        smoothedLevel += (audioLevel - smoothedLevel) * (dt * 12f).coerceAtMost(1f)
+        val targetAlpha = when {
+            !enabledFlag || currentState == AssistantState.IDLE -> 0f
+            currentState == AssistantState.PROCESSING -> 0.58f // Calmer edge shimmer while orb runs thinking animation
+            else -> 1f
+        }
+        transitionAlpha += (targetAlpha - transitionAlpha) * (dt * 7.5f).coerceAtMost(1f)
+        smoothedLevel += (audioLevel - smoothedLevel) * (dt * 10f).coerceAtMost(1f)
 
-        val burstElapsed = if (wakeBurstStartMs > 0) now - wakeBurstStartMs else Long.MAX_VALUE
-        val burstActive = burstElapsed < WAKE_BURST_MS
-
-        if (transitionAlpha < 0.01f && !burstActive) {
+        val burstActive = isBurstActive(now)
+        if (transitionAlpha < 0.015f && !burstActive) {
             transitionAlpha = 0f
             wakeBurstStartMs = -1L
-            return // Zero idle redraws!
+            visibility = GONE // Stop WindowManager composition completely when idle
+            return
         }
 
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // Build/refresh perimeter SweepGradient when dimensions or state color change
         val isError = currentState == AssistantState.ERROR
         val key = (width * 31 + height) xor (if (isError) 0x55AA else 0) xor primaryColor
         if (gradient == null || lastGradientKey != key) {
@@ -145,11 +163,11 @@ class EdgeGlowView(context: Context) : View(context) {
         }
 
         val speedDegPerSec = when (currentState) {
-            AssistantState.PROCESSING -> 170f
-            AssistantState.ACTIVATING -> 210f
-            AssistantState.SPEAKING -> 115f
-            AssistantState.LISTENING -> 85f + smoothedLevel * 90f
-            AssistantState.ERROR -> 120f
+            AssistantState.PROCESSING -> 145f
+            AssistantState.ACTIVATING -> 185f
+            AssistantState.SPEAKING -> 105f
+            AssistantState.LISTENING -> 78f + smoothedLevel * 65f
+            AssistantState.ERROR -> 110f
             AssistantState.IDLE -> 30f
         }
         val angle = (now * speedDegPerSec / 1000f) % 360f
@@ -157,52 +175,43 @@ class EdgeGlowView(context: Context) : View(context) {
         gradient?.setLocalMatrix(shaderMatrix)
 
         val density = resources.displayMetrics.density
-        val pulse = (sin(now / 260.0) * 0.5 + 0.5).toFloat()
-        val energy = (0.35f + pulse * 0.30f + smoothedLevel * 0.65f) * intensity
+        val pulse = (sin(now / 320.0) * 0.5 + 0.5).toFloat()
+        val energy = (0.35f + pulse * 0.28f + smoothedLevel * 0.55f) * intensity
         val alphaFactor = transitionAlpha.coerceIn(0f, 1f)
 
-        val cornerRadius = 32f * density
-        val inset = 2f * density
+        val cornerRadius = 30f * density
+        val inset = 1.5f * density
         rect.set(inset, inset, w - inset, h - inset)
 
-        // Outer wide soft bloom (cached BlurMaskFilter avoids per-frame native allocations)
-        val outerBlurPx = (14f + energy * 10f) * density
-        val outerBlurKey = (outerBlurPx * 2f).toInt()
-        if (outerBlurKey != lastOuterBlurKey || outerBlurFilter == null) {
-            outerBlurFilter = BlurMaskFilter(outerBlurPx.coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
-            lastOuterBlurKey = outerBlurKey
-        }
+        // 4 GPU-accelerated layered translucent strokes replicate soft neon bloom cleanly at 60 FPS
+        wideHaloPaint.shader = gradient
+        wideHaloPaint.strokeWidth = (28f + energy * 18f) * density
+        wideHaloPaint.alpha = (28f * alphaFactor * energy.coerceAtMost(1.2f)).toInt().coerceIn(0, 255)
+        canvas.drawRoundRect(rect, cornerRadius, cornerRadius, wideHaloPaint)
+
         outerBloomPaint.shader = gradient
-        outerBloomPaint.strokeWidth = (18f + energy * 16f) * density
-        outerBloomPaint.alpha = (95f * alphaFactor * energy.coerceAtMost(1.2f)).toInt().coerceIn(0, 255)
-        outerBloomPaint.maskFilter = outerBlurFilter
+        outerBloomPaint.strokeWidth = (15f + energy * 10f) * density
+        outerBloomPaint.alpha = (62f * alphaFactor * energy.coerceAtMost(1.2f)).toInt().coerceIn(0, 255)
         canvas.drawRoundRect(rect, cornerRadius, cornerRadius, outerBloomPaint)
 
-        // Mid vibrant ribbon
-        val midBlurPx = (6f + energy * 4f) * density
-        val midBlurKey = (midBlurPx * 2f).toInt()
-        if (midBlurKey != lastMidBlurKey || midBlurFilter == null) {
-            midBlurFilter = BlurMaskFilter(midBlurPx.coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
-            lastMidBlurKey = midBlurKey
-        }
         midGlowPaint.shader = gradient
-        midGlowPaint.strokeWidth = (7f + energy * 6f) * density
-        midGlowPaint.alpha = (180f * alphaFactor).toInt().coerceIn(0, 255)
-        midGlowPaint.maskFilter = midBlurFilter
+        midGlowPaint.strokeWidth = (6.5f + energy * 4.5f) * density
+        midGlowPaint.alpha = (145f * alphaFactor).toInt().coerceIn(0, 255)
         canvas.drawRoundRect(rect, cornerRadius, cornerRadius, midGlowPaint)
 
-        // Crisp luminous inner edge
         coreLinePaint.shader = gradient
-        coreLinePaint.strokeWidth = (2.4f + smoothedLevel * 2.2f) * density
+        coreLinePaint.strokeWidth = (2.4f + smoothedLevel * 1.8f) * density
         coreLinePaint.alpha = (235f * alphaFactor).toInt().coerceIn(0, 255)
-        coreLinePaint.maskFilter = null
         canvas.drawRoundRect(rect, cornerRadius, cornerRadius, coreLinePaint)
 
-        // Traveling energy sparkles along edges
-        drawEdgeParticles(canvas, w, h, now, density, alphaFactor, isError)
+        // Subtle traveling edge sparkles (8 lightweight circles)
+        if (alphaFactor > 0.2f) {
+            drawEdgeParticles(canvas, w, h, now, density, alphaFactor, isError)
+        }
 
-        // Expanding wake-up shockwave + outward particle burst
+        // Crisp expanding wake-up ring + outward sparkles
         if (burstActive) {
+            val burstElapsed = now - wakeBurstStartMs
             val progress = (burstElapsed.toFloat() / WAKE_BURST_MS.toFloat()).coerceIn(0f, 1f)
             drawWakeBurst(canvas, w, h, progress, density)
         }
@@ -220,22 +229,16 @@ class EdgeGlowView(context: Context) : View(context) {
         isError: Boolean
     ) {
         val perimeter = 2f * (w + h)
-        val count = 12
+        val count = 8
         val baseColor = if (isError) warnColor else glowColor
         for (i in 0 until count) {
-            val speed = 0.08f + (i % 3) * 0.03f
+            val speed = 0.08f + (i % 3) * 0.025f
             val pos = (((now / 1000f) * speed + i.toFloat() / count) % 1f) * perimeter
             val (px, py) = perimeterPoint(pos, w, h)
-            val drift = (sin(now / 220.0 + i * 1.7) * 5f * density).toFloat()
-            val radius = (1.6f + (i % 3) * 0.9f + smoothedLevel * 2f) * density
+            val radius = (1.8f + (i % 2) * 1.0f + smoothedLevel * 1.4f) * density
             particlePaint.color = baseColor
-            particlePaint.alpha = ((120 + (sin(now / 180.0 + i) * 90).toInt()) * alphaFactor).toInt().coerceIn(0, 255)
-            canvas.drawCircle(
-                (px + drift * 0.3f).coerceIn(0f, w),
-                (py + drift * 0.3f).coerceIn(0f, h),
-                radius,
-                particlePaint
-            )
+            particlePaint.alpha = ((110 + (sin(now / 220.0 + i) * 70).toInt()) * alphaFactor).toInt().coerceIn(0, 255)
+            canvas.drawCircle(px.coerceIn(0f, w), py.coerceIn(0f, h), radius, particlePaint)
         }
     }
 
@@ -251,37 +254,29 @@ class EdgeGlowView(context: Context) : View(context) {
     private fun drawWakeBurst(canvas: Canvas, w: Float, h: Float, progress: Float, density: Float) {
         val cx = w / 2f
         val cy = h / 2f
-        val maxR = kotlin.math.hypot(cx.toDouble(), cy.toDouble()).toFloat()
+        val maxR = kotlin.math.hypot(cx.toDouble(), cy.toDouble()).toFloat() * 0.85f
         val easeOut = 1f - (1f - progress) * (1f - progress)
         val waveR = maxR * easeOut
-        val waveAlpha = ((1f - progress) * 200f).toInt().coerceIn(0, 255)
+        val waveAlpha = ((1f - progress) * 150f).toInt().coerceIn(0, 255)
 
-        val shockBlurPx = 8f * density
-        val shockBlurKey = (shockBlurPx * 2f).toInt()
-        if (shockBlurKey != lastShockBlurKey || shockBlurFilter == null) {
-            shockBlurFilter = BlurMaskFilter(shockBlurPx.coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
-            lastShockBlurKey = shockBlurKey
-        }
         shockwavePaint.color = glowColor
-        shockwavePaint.strokeWidth = (12f * (1f - progress) + 2f) * density
+        shockwavePaint.strokeWidth = (8f * (1f - progress) + 2f) * density
         shockwavePaint.alpha = waveAlpha
-        shockwavePaint.maskFilter = shockBlurFilter
         canvas.drawCircle(cx, cy, waveR, shockwavePaint)
 
-        // Outward glowing particles
-        val particleCount = 24
+        val particleCount = 14
         for (i in 0 until particleCount) {
             val ang = (i * 360.0 / particleCount) * Math.PI / 180.0
-            val dist = waveR * (0.65f + (i % 4) * 0.10f)
+            val dist = waveR * (0.68f + (i % 3) * 0.12f)
             val px = cx + (cos(ang) * dist).toFloat()
             val py = cy + (sin(ang) * dist).toFloat()
             particlePaint.color = if (i % 2 == 0) glowColor else primaryColor
-            particlePaint.alpha = ((1f - progress) * 230f).toInt().coerceIn(0, 255)
-            canvas.drawCircle(px, py, (3.2f * (1f - progress * 0.6f)) * density, particlePaint)
+            particlePaint.alpha = ((1f - progress) * 200f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(px, py, (2.8f * (1f - progress * 0.55f)) * density, particlePaint)
         }
     }
 
     companion object {
-        private const val WAKE_BURST_MS = 780L
+        private const val WAKE_BURST_MS = 560L
     }
 }

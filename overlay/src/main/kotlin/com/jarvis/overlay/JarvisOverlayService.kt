@@ -78,16 +78,18 @@ class JarvisOverlayService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_ACTIVATE -> {
+                // Activate strictly in the floating orb + edge glow without opening the full app
                 JarvisStateHolder.triggerWakePulse()
                 edgeGlowView?.triggerWakeBurst()
                 JarvisStateHolder.emitCommand(JarvisCommand.ActivateFromBubble)
-                launchMainActivity(autoListen = true)
+            }
+            ACTION_OPEN_APP -> {
+                launchMainActivity()
             }
             ACTION_REFRESH_NOTIFICATION -> {
                 updateNotification(JarvisStateHolder.isWakeWordListening.value)
             }
         }
-        startForegroundSafely(micActive = JarvisStateHolder.isWakeWordListening.value)
         ensureOverlays()
         return START_STICKY
     }
@@ -101,15 +103,15 @@ class JarvisOverlayService : Service() {
     }
 
     private fun observeState() {
+        // Structural state only (decoupled from high-frequency audioLevel!)
         scope.launch {
             combine(
                 JarvisStateHolder.assistantState,
-                JarvisStateHolder.audioLevel,
                 JarvisStateHolder.isWakeWordListening,
                 JarvisStateHolder.settings,
                 JarvisStateHolder.isUiVisible
-            ) { state, level, wakeWord, settings, uiVisible ->
-                OverlaySnapshot(state, level, wakeWord, settings, uiVisible)
+            ) { state, wakeWord, settings, uiVisible ->
+                OverlaySnapshot(state, wakeWord, settings, uiVisible)
             }.collect { snap ->
                 val palette = AccentPalette.from(snap.settings.accentTheme, snap.settings.customAccentArgb)
                 val primary = palette.primary.toArgb()
@@ -129,17 +131,15 @@ class JarvisOverlayService : Service() {
                     bubble.updatePalette(primary, secondary, glow)
                     bubble.updateVisualState(
                         newState = snap.state,
-                        level = snap.level,
                         wakeWord = snap.wakeWord,
                         opacity = snap.settings.bubbleOpacity
                     )
                     updateBubbleSizeIfNeeded(snap.settings.bubbleSizeDp)
                 }
 
-                // Gemini-style full-screen edge glow updates (never blocks touch!)
+                // Gemini-style GPU full-screen edge glow (auto-hides in IDLE, never blocks touches!)
                 edgeGlowView?.let { edge ->
                     edge.updatePalette(primary, secondary, glow)
-                    edge.updateAudioLevel(snap.level)
                     edge.updateState(
                         state = snap.state,
                         animEnabled = snap.settings.listeningAnimationEnabled,
@@ -147,9 +147,20 @@ class JarvisOverlayService : Service() {
                     )
                 }
 
+                // Only update notification text (NEVER re-call startForeground in a state loop!)
                 if (lastNotificationMicState != snap.wakeWord) {
                     updateNotification(snap.wakeWord)
-                    startForegroundSafely(snap.wakeWord)
+                }
+            }
+        }
+
+        // High-frequency audio level piped directly to view fields (zero layout/notification churn!)
+        scope.launch {
+            JarvisStateHolder.audioLevel.collect { level ->
+                val state = JarvisStateHolder.assistantState.value
+                if (state != AssistantState.IDLE) {
+                    bubbleView?.updateAudioLevel(level)
+                    edgeGlowView?.updateAudioLevel(level)
                 }
             }
         }
@@ -210,7 +221,8 @@ class JarvisOverlayService : Service() {
             sizePx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -219,13 +231,16 @@ class JarvisOverlayService : Service() {
         }
 
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong().coerceAtLeast(500L)
         var initialX = 0
         var initialY = 0
         var touchStartX = 0f
         var touchStartY = 0f
         var dragging = false
+        var longPressTriggered = false
+        var longPressRunnable: Runnable? = null
 
-        view.setOnTouchListener { _, event ->
+        view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = params.x
@@ -233,6 +248,15 @@ class JarvisOverlayService : Service() {
                     touchStartX = event.rawX
                     touchStartY = event.rawY
                     dragging = false
+                    longPressTriggered = false
+                    longPressRunnable?.let { v.removeCallbacks(it) }
+                    longPressRunnable = Runnable {
+                        if (!dragging) {
+                            longPressTriggered = true
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            launchMainActivity()
+                        }
+                    }.also { v.postDelayed(it, longPressTimeoutMs) }
                     true
                 }
 
@@ -241,6 +265,7 @@ class JarvisOverlayService : Service() {
                     val dy = (event.rawY - touchStartY).toInt()
                     if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                         dragging = true
+                        longPressRunnable?.let { v.removeCallbacks(it) }
                     }
                     if (dragging) {
                         val metrics = displayMetrics()
@@ -254,14 +279,21 @@ class JarvisOverlayService : Service() {
                     true
                 }
 
-                MotionEvent.ACTION_UP -> {
-                    if (!dragging) {
-                        JarvisStateHolder.triggerWakePulse()
-                        edgeGlowView?.triggerWakeBurst()
-                        JarvisStateHolder.emitCommand(JarvisCommand.ActivateFromBubble)
-                        launchMainActivity(autoListen = true)
-                    } else {
-                        snapBubbleToEdge(view, params, currentBubbleSizePx)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    longPressRunnable?.let { v.removeCallbacks(it) }
+                    longPressRunnable = null
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        if (longPressTriggered) {
+                            // Already opened full JARVIS app via long-press
+                        } else if (!dragging) {
+                            // Single tap: stay in background! Trigger orb + screen-edge listening glow
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                            JarvisStateHolder.triggerWakePulse()
+                            edgeGlowView?.triggerWakeBurst()
+                            JarvisStateHolder.emitCommand(JarvisCommand.ActivateFromBubble)
+                        } else {
+                            snapBubbleToEdge(view, params, currentBubbleSizePx)
+                        }
                     }
                     true
                 }
@@ -333,10 +365,9 @@ class JarvisOverlayService : Service() {
         edgeGlowView = null
     }
 
-    private fun launchMainActivity(autoListen: Boolean) {
+    private fun launchMainActivity() {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(EXTRA_AUTO_LISTEN, autoListen)
             putExtra(EXTRA_FROM_OVERLAY, true)
         }
         if (launchIntent != null) {
@@ -399,9 +430,9 @@ class JarvisOverlayService : Service() {
         )
 
         val statusText = if (micActive) {
-            "Microphone active • Listening offline for \"Hey Jarvis\""
+            "Mic active • Say \"Hey Jarvis\" or tap orb (hold to open app)"
         } else {
-            "Floating Arc Reactor ready • Tap to activate"
+            "Arc Reactor ready • Tap orb to speak (hold to open app)"
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -439,7 +470,6 @@ class JarvisOverlayService : Service() {
 
     private data class OverlaySnapshot(
         val state: AssistantState,
-        val level: Float,
         val wakeWord: Boolean,
         val settings: com.jarvis.core.JarvisSettings,
         val uiVisible: Boolean
@@ -451,6 +481,7 @@ class JarvisOverlayService : Service() {
         private const val NOTIFICATION_ID = 4201
         const val ACTION_STOP = "com.jarvis.overlay.ACTION_STOP"
         const val ACTION_ACTIVATE = "com.jarvis.overlay.ACTION_ACTIVATE"
+        const val ACTION_OPEN_APP = "com.jarvis.overlay.ACTION_OPEN_APP"
         const val ACTION_REFRESH_NOTIFICATION = "com.jarvis.overlay.ACTION_REFRESH_NOTIFICATION"
         const val EXTRA_AUTO_LISTEN = "extra_auto_listen"
         const val EXTRA_FROM_OVERLAY = "extra_from_overlay"

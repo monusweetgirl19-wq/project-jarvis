@@ -211,20 +211,42 @@ class MainActivity : ComponentActivity() {
                             onSaveApiKey = { key ->
                                 try {
                                     app.keyStore.saveApiKey(key)
+                                    app.setKeyValidationState(null)
+                                    scope.launch { app.verifyStoredKey(key) }
                                 } catch (e: Exception) {
                                     Toast.makeText(this@MainActivity, e.message ?: "Keystore error", Toast.LENGTH_LONG).show()
                                 }
                             },
-                            onClearApiKey = { app.keyStore.clearApiKey() },
+                            onClearApiKey = {
+                                app.keyStore.clearApiKey()
+                                app.setKeyValidationState(null)
+                            },
                             onTestConnection = {
                                 val startMs = System.currentTimeMillis()
-                                val key = app.keyStore.getApiKey().ifBlank { null }
-                                val res = app.modelFallbackManager.refreshFreeModels(key)
-                                val elapsed = System.currentTimeMillis() - startMs
-                                res.fold(
-                                    onSuccess = { list -> "Connected (${elapsed}ms) • ${list.size} verified \$0 free models ready." },
-                                    onFailure = { err -> "Connection failed: ${err.message ?: "check internet or key"}" }
-                                )
+                                val key = app.keyStore.getApiKey()
+                                if (key.isBlank()) {
+                                    app.setKeyValidationState(false)
+                                    "No API key saved yet. Paste your OpenRouter key and tap Save Key first."
+                                } else {
+                                    when (val keyCheck = app.verifyStoredKey(key)) {
+                                        is com.jarvis.ai.ApiKeyCheckResult.Invalid ->
+                                            "Key rejected (HTTP ${keyCheck.httpCode}): ${keyCheck.message}"
+                                        is com.jarvis.ai.ApiKeyCheckResult.NetworkFailure ->
+                                            "Network check failed: ${keyCheck.message}"
+                                        is com.jarvis.ai.ApiKeyCheckResult.Valid -> {
+                                            val res = app.modelFallbackManager.refreshFreeModels(key)
+                                            val elapsed = System.currentTimeMillis() - startMs
+                                            res.fold(
+                                                onSuccess = { list ->
+                                                    "Key verified (${elapsed}ms) • ${list.size} free chat models ready (top: ${list.firstOrNull()?.id ?: "none"})."
+                                                },
+                                                onFailure = { err ->
+                                                    "Key is valid, but model refresh failed: ${err.message}"
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                             },
                             onRefreshModels = { app.refreshFreeModels() },
                             onToggleModelEnabled = { id, enabled ->

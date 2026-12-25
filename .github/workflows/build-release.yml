@@ -49,23 +49,24 @@ jobs:
             JARVIS-arm64-debug.apk
             JARVIS-debug.apk
 
-      - name: Publish GitHub Release v1.0.0
+      - name: Publish GitHub Release v1.0.1
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Project JARVIS v1.0.0
+          tag_name: v1.0.1
+          name: Project JARVIS v1.0.1 (Crash, Background Orb & OpenRouter Fixes)
           files: |
             JARVIS-arm64-debug.apk
             JARVIS-debug.apk
           body: |
-            ## Project JARVIS v1.0.0 — Android AI Assistant
+            ## Project JARVIS v1.0.1 — Critical Bugfixes
+
+            ### Fixed
+            - **No more full-app pop-up or crash loop**: Saying **"Hey Jarvis"** or tapping the floating orb now stays cleanly in the background — orb shows **thinking animation**, screen edges light up smoothly, and JARVIS listens & speaks right over whatever app you're using! (**Long-press** the orb or tap the notification to open the full app.)
+            - **Eliminated animation lag & OOM crashes**: Replaced full-screen software-rendered `BlurMaskFilter` bitmaps in `EdgeGlowView` & `FloatingBubbleView` with pure **GPU hardware-accelerated** layered strokes + cached shaders, auto-hiding the overlay (`View.GONE`) when idle.
+            - **Stopped foreground-service thrashing & mic races**: `JarvisOverlayService` no longer re-calls `startForeground()` on state changes, and `WakeWordEngine.pauseAndAwait()` fully releases `AudioRecord` before `SpeechRecognizer` starts.
+            - **Real OpenRouter API key validation**: `Test` now calls OpenRouter's authenticated **`GET /api/v1/key`** endpoint instead of the public `/models` endpoint, and the `ONLINE` status badge reflects actual key validity.
+            - **Updated live free chat models**: Prioritizes **`openrouter/free`** (auto-router) + verified text chat models, excludes audio/music models (`lyria`), removes stale seed IDs, improves flexible error JSON parsing, and raises `max_tokens` to `1024`.
 
             ### Downloads
-            - **`JARVIS-arm64-debug.apk`** (recommended for modern Android phones & tablets — `arm64-v8a`)
+            - **`JARVIS-arm64-debug.apk`** (recommended for modern Android phones — `arm64-v8a`)
             - **`JARVIS-debug.apk`** (universal build — `arm64-v8a`, `armeabi-v7a`, `x86_64`)
-
-            ### Quick Setup
-            1. Download and install `JARVIS-arm64-debug.apk` (Android 8.0+ / API 26–35).
-            2. Open JARVIS → tap **Setup** → grant **Microphone**, **Display Over Other Apps**, and **Notifications**.
-            3. Get a free API key at https://openrouter.ai/keys and paste it into **Settings → AI Engine → Save Key**.
-            4. Minimize to the floating Arc Reactor bubble — tap it anytime or say **"Hey Jarvis"**.
