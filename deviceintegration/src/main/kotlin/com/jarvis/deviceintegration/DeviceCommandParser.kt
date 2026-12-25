@@ -2,7 +2,7 @@ package com.jarvis.deviceintegration
 
 object DeviceCommandParser {
 
-    private val openAppRegex = Regex("""^(?:please\s+)?(?:jarvis,?\s+)?(?:open|launch|start)\s+(.+?)\.?$""", RegexOption.IGNORE_CASE)
+    private val openAppRegex = Regex("""^(?:please\s+)?(?:cyrus,?\s+)?(?:open|launch|start)\s+(.+?)\.?$""", RegexOption.IGNORE_CASE)
     private val alarmRegex = Regex(
         """(?:set\s+(?:an?\s+)?alarm|wake\s+me\s+up)\s+(?:for|at)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?(?:\s+(?:called|labeled|for|named)\s+(.+))?""",
         RegexOption.IGNORE_CASE
@@ -12,15 +12,15 @@ object DeviceCommandParser {
         RegexOption.IGNORE_CASE
     )
     private val replyWithRecipientRegex = Regex(
-        """^(?:please\s+)?(?:jarvis,?\s+)?(?:send\s+(?:a\s+)?)?reply\s+to\s+(.+?)(?:\s+on\s+(whatsapp|whats app|instagram|insta))?\s+(?:saying|with|that|:)\s+(.+)$""",
+        """^(?:please\s+)?(?:cyrus,?\s+)?(?:send\s+(?:a\s+)?)?reply\s+to\s+(.+?)(?:\s+on\s+(whatsapp|whats app|instagram|insta))?\s+(?:saying|with|that|:)\s+(.+)$""",
         RegexOption.IGNORE_CASE
     )
     private val replyAppFirstRegex = Regex(
-        """^(?:please\s+)?(?:jarvis,?\s+)?reply\s+on\s+(whatsapp|whats app|instagram|insta)(?:\s+to\s+(.+?))?\s*(?:saying|with|that|:)\s+(.+)$""",
+        """^(?:please\s+)?(?:cyrus,?\s+)?reply\s+on\s+(whatsapp|whats app|instagram|insta)(?:\s+to\s+(.+?))?\s*(?:saying|with|that|:)\s+(.+)$""",
         RegexOption.IGNORE_CASE
     )
     private val replyLastRegex = Regex(
-        """^(?:please\s+)?(?:jarvis,?\s+)?(?:reply(?:\s+to\s+(?:it|that|them|him|her|the\s+last\s+message))?|tell\s+(?:him|her|them))\s*(?:saying|with|that|:)\s+(.+)$""",
+        """^(?:please\s+)?(?:cyrus,?\s+)?(?:reply(?:\s+to\s+(?:it|that|them|him|her|the\s+last\s+message))?|tell\s+(?:him|her|them))\s*(?:saying|with|that|:)\s+(.+)$""",
         RegexOption.IGNORE_CASE
     )
     private val searchRegex = Regex(

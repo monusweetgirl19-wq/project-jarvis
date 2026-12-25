@@ -159,15 +159,15 @@ class MainActivity : ComponentActivity() {
                                     Toast.makeText(this@MainActivity, "No conversation yet to share.", Toast.LENGTH_SHORT).show()
                                 } else {
                                     val transcript = messages.joinToString("\n\n") { msg ->
-                                        val speaker = if (msg.role == "user") "You" else "JARVIS"
+                                        val speaker = if (msg.role == "user") "You" else "C.Y.R.U.S."
                                         "$speaker: ${msg.content}"
                                     }
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "JARVIS Conversation Transcript")
+                                        putExtra(Intent.EXTRA_SUBJECT, "C.Y.R.U.S. Conversation Transcript")
                                         putExtra(Intent.EXTRA_TEXT, transcript)
                                     }
-                                    startActivity(Intent.createChooser(shareIntent, "Export JARVIS Transcript"))
+                                    startActivity(Intent.createChooser(shareIntent, "Export C.Y.R.U.S. Transcript"))
                                 }
                             },
                             onMinimizeToBubble = {

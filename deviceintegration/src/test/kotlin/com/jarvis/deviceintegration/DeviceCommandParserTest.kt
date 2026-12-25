@@ -10,7 +10,7 @@ class DeviceCommandParserTest {
     @Test
     fun `parses open app and open url commands`() {
         assertEquals(DeviceCommand.OpenApp("YouTube"), DeviceCommandParser.parse("Open YouTube"))
-        assertEquals(DeviceCommand.OpenApp("Chrome"), DeviceCommandParser.parse("Jarvis, launch Chrome."))
+        assertEquals(DeviceCommand.OpenApp("Chrome"), DeviceCommandParser.parse("Cyrus, launch Chrome."))
         assertEquals(DeviceCommand.OpenUrl("https://openrouter.ai"), DeviceCommandParser.parse("open openrouter.ai"))
     }
 

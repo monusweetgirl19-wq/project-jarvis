@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "JARVIS"
+rootProject.name = "CYRUS"
 
 include(":app")
 include(":core")

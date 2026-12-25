@@ -68,7 +68,7 @@ class JarvisOverlayService : Service() {
         JarvisStateHolder.setOverlayServiceRunning(true)
 
         observeState()
-        JarvisLogger.i(TAG, "JARVIS Overlay Service started")
+        JarvisLogger.i(TAG, "C.Y.R.U.S. Overlay Service started")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -99,7 +99,7 @@ class JarvisOverlayService : Service() {
         JarvisStateHolder.setOverlayServiceRunning(false)
         scope.cancel()
         super.onDestroy()
-        JarvisLogger.i(TAG, "JARVIS Overlay Service stopped")
+        JarvisLogger.i(TAG, "C.Y.R.U.S. Overlay Service stopped")
     }
 
     private fun observeState() {
@@ -374,7 +374,7 @@ class JarvisOverlayService : Service() {
             try {
                 startActivity(launchIntent)
             } catch (e: Exception) {
-                JarvisLogger.w(TAG, "Unable to open JARVIS UI from overlay", e)
+                JarvisLogger.w(TAG, "Unable to open C.Y.R.U.S. UI from overlay", e)
             }
         }
     }
@@ -430,14 +430,14 @@ class JarvisOverlayService : Service() {
         )
 
         val statusText = if (micActive) {
-            "Mic active • Say \"Hey Jarvis\" or tap orb (hold to open app)"
+            "Mic active • Say \"Hey Cyrus\" or tap orb (hold to open app)"
         } else {
             "Arc Reactor ready • Tap orb to speak (hold to open app)"
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("JARVIS Active")
+            .setContentTitle("C.Y.R.U.S. Active")
             .setContentText(statusText)
             .setOngoing(true)
             .setSilent(true)
@@ -452,10 +452,10 @@ class JarvisOverlayService : Service() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "JARVIS Assistant Service",
+            "C.Y.R.U.S. Assistant Service",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Keeps the floating JARVIS bubble and optional offline wake-word listener active."
+            description = "Keeps the floating C.Y.R.U.S. bubble and optional offline wake-word listener active."
             setShowBadge(false)
         }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

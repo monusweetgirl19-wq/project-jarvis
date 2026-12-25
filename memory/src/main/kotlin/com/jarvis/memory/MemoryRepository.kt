@@ -20,7 +20,7 @@ class MemoryRepository(private val database: JarvisDatabase) {
         return conversationDao.insert(
             ConversationEntity(
                 id = DEFAULT_CONVERSATION_ID,
-                title = "JARVIS Primary Session"
+                title = "C.Y.R.U.S. Primary Session"
             )
         )
     }

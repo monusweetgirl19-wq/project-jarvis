@@ -25,6 +25,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Download sherpa-onnx 2.0.4 Android AAR
+        run: |
+          mkdir -p wakeword/libs
+          curl -sSL -o wakeword/libs/sherpa-onnx-2.0.4.aar \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 
@@ -34,39 +40,38 @@ jobs:
       - name: Build universal debug APK
         run: |
           ./gradlew :app:assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk JARVIS-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk CYRUS-debug.apk
 
       - name: Build slim arm64 debug APK
         run: |
           ./gradlew :app:assembleDebug -PabiSplit=arm64 --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk JARVIS-arm64-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk CYRUS-arm64-debug.apk
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-APKs
+          name: CYRUS-APKs
           path: |
-            JARVIS-arm64-debug.apk
-            JARVIS-debug.apk
+            CYRUS-arm64-debug.apk
+            CYRUS-debug.apk
 
-      - name: Publish GitHub Release v1.0.2
+      - name: Publish GitHub Release v1.1.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.2
-          name: Project JARVIS v1.0.2 (WhatsApp & Instagram Read & Reply)
+          tag_name: v1.1.0
+          name: C.Y.R.U.S. v1.1.0 ("Hey Cyrus" Offline Wake Word)
           files: |
-            JARVIS-arm64-debug.apk
-            JARVIS-debug.apk
+            CYRUS-arm64-debug.apk
+            CYRUS-debug.apk
           body: |
-            ## Project JARVIS v1.0.2 — WhatsApp & Instagram Read & Reply
+            ## C.Y.R.U.S. v1.1.0 — Cognitive Yield-based Responsive Utility System
 
-            ### New Features
-            - **See incoming messages** from **WhatsApp** (standard & Business) and **Instagram** (standard & Lite) via Android's official `NotificationListenerService`.
-            - **Ask hands-free:** *"Do I have any messages?"*, *"Check WhatsApp"*, *"Any Instagram messages?"*, *"Read my messages"*.
-            - **Reply when you tell him:** *"Reply to Rahul on WhatsApp saying I'll call in 10 minutes"*, *"Reply on Instagram: sounds good"*, or *"Reply saying on my way"*.
-            - **Safe by default:** Messages stay strictly on-device in RAM (never sent to OpenRouter), and **Confirm Before Sending** asks *"Say confirm to send, or cancel."* before dispatching via Android's official `RemoteInput`. (Can be toggled in **Settings → Privacy & Permissions**.)
-            - **Optional incoming message announcements** toggle + **Messages** quick-action chip in the main HUD dock.
+            ### What's New
+            - **Full rebrand to C.Y.R.U.S.** (*Cognitive Yield-based Responsive Utility System* / *Cyrus*) across app name, UI wordmark, AI personality prompt, notifications, settings, transcripts, and voice commands.
+            - **Real Offline `"Hey Cyrus"` Wake Word**: Replaced the hardcoded `hey_jarvis` openWakeWord model with **sherpa-onnx v2.0.4** open-vocabulary **Zipformer GigaSpeech 3.3M int8** Keyword Spotter (`5.1 MB` total models bundled inside the APK) configured for `"HEY CYRUS"` and phonetic variants — runs 100% offline with zero API keys or custom training!
+            - **Seamless upgrade**: Kept internal Android package ID `com.jarvis.assistant` so installing this APK upgrades directly over `v1.0.2` without wiping your saved OpenRouter key, memories, or permissions.
+            - **Repo cleanup**: Removed stale `.kotlin/` log files and ignored auto-downloaded AAR binaries.
 
             ### Downloads
-            - **`JARVIS-arm64-debug.apk`** (recommended for modern Android phones — `arm64-v8a`)
-            - **`JARVIS-debug.apk`** (universal build — `arm64-v8a`, `armeabi-v7a`, `x86_64`)
+            - **`CYRUS-arm64-debug.apk`** (recommended for modern Android phones & tablets — `arm64-v8a`)
+            - **`CYRUS-debug.apk`** (universal build — `arm64-v8a`, `armeabi-v7a`, `x86_64`)

@@ -182,7 +182,7 @@ fun JarvisMainScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "J.A.R.V.I.S.",
+                            "C.Y.R.U.S.",
                             color = palette.textPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
@@ -206,7 +206,7 @@ fun JarvisMainScreen(
                         Text(
                             text = buildString {
                                 append(activeModelId.substringAfterLast('/'))
-                                if (wakeWordActive) append(" • Hey Jarvis ready")
+                                if (wakeWordActive) append(" • Hey Cyrus ready")
                             },
                             color = palette.textSecondary,
                             fontSize = 11.sp,
@@ -403,7 +403,7 @@ fun JarvisMainScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Tap the Arc Reactor, say \"Hey Jarvis\", or type a command below.",
+                        "Tap the Arc Reactor, say \"Hey Cyrus\", or type a command below.",
                         color = palette.textSecondary,
                         fontSize = 13.sp
                     )
@@ -444,7 +444,7 @@ fun JarvisMainScreen(
                                 palette = palette,
                                 onCopy = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cm.setPrimaryClip(ClipData.newPlainText("JARVIS", msg.content))
+                                    cm.setPrimaryClip(ClipData.newPlainText("C.Y.R.U.S.", msg.content))
                                     Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                                 }
                             )
@@ -539,7 +539,7 @@ fun JarvisMainScreen(
                             value = textInput,
                             onValueChange = { textInput = it },
                             placeholder = {
-                                Text("Message JARVIS…", color = palette.textSecondary, fontSize = 13.sp)
+                                Text("Message Cyrus…", color = palette.textSecondary, fontSize = 13.sp)
                             },
                             singleLine = true,
                             shape = RoundedCornerShape(24.dp),
@@ -666,7 +666,7 @@ private fun MessageBubble(
             Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (isUser) "YOU" else "JARVIS",
+                        if (isUser) "YOU" else "C.Y.R.U.S.",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp,

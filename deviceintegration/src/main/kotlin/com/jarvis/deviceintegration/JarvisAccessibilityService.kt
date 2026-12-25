@@ -15,7 +15,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        JarvisLogger.i(TAG, "JARVIS Accessibility Service connected (global actions only)")
+        JarvisLogger.i(TAG, "C.Y.R.U.S. Accessibility Service connected (global actions only)")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

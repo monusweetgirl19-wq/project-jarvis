@@ -272,7 +272,7 @@ class OpenRouterClient(
         private const val TAG = "OpenRouterClient"
         const val DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
         private const val APP_REFERER = "https://github.com/monusweetgirl19-wq/project-jarvis"
-        private const val APP_TITLE = "JARVIS Android Assistant"
+        private const val APP_TITLE = "C.Y.R.U.S. Android Assistant"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()

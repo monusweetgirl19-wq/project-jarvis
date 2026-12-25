@@ -45,7 +45,7 @@ class LocalAiEngine(private val context: Context) {
             supported ->
                 "Capable of lightweight 1B quantized models. Expect moderate speed."
             else ->
-                "Limited RAM/storage detected. Recommended to use OpenRouter free cloud models with JARVIS's built-in offline command engine."
+                "Limited RAM/storage detected. Recommended to use OpenRouter free cloud models with C.Y.R.U.S.'s built-in offline command engine."
         }
 
         return DeviceAiCapability(
@@ -83,11 +83,11 @@ class LocalAiEngine(private val context: Context) {
 
         // 2. Greetings & status
         val reply = when {
-            lower in setOf("hi", "hello", "hey", "hey jarvis", "jarvis", "good morning", "good evening", "good afternoon") ->
-                "Good to hear from you. I'm currently running in local offline mode, so device commands, alarms, time, calculations, and saved memory are fully operational."
+            lower in setOf("hi", "hello", "hey", "hey cyrus", "cyrus", "good morning", "good evening", "good afternoon") ->
+                "Good to hear from you. I'm Cyrus, currently running in local offline mode, so device commands, alarms, time, calculations, and saved memory are fully operational."
 
-            lower.contains("who are you") || lower.contains("what can you do") ->
-                "I'm JARVIS. Even offline, I can open apps, set alarms, launch settings, search the web once connected, tell the time and date, solve quick calculations, and recall your saved memories. Add a free OpenRouter key in Settings for full conversational AI."
+            lower.contains("who are you") || lower.contains("what can you do") || lower.contains("what does cyrus stand for") ->
+                "I'm C.Y.R.U.S. — Cognitive Yield-based Responsive Utility System. Even offline, I can open apps, set alarms and timers, toggle the flashlight, read WhatsApp and Instagram messages, tell the time and date, solve calculations, and recall saved memories."
 
             lower.contains("time") ->
                 "Locally, the time is ${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())}."
@@ -208,6 +208,6 @@ class LocalAiEngine(private val context: Context) {
     }
 
     companion object {
-        const val MODEL_ID = "jarvis/local-offline"
+        const val MODEL_ID = "cyrus/local-offline"
     }
 }

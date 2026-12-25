@@ -74,7 +74,7 @@ class DeviceActionExecutor(private val context: Context) {
         ) {
             return DeviceExecutionResult(
                 handled = true,
-                reply = "To see your WhatsApp and Instagram messages, please enable Notification Access for JARVIS in Settings > Privacy & Permissions.",
+                reply = "To see your WhatsApp and Instagram messages, please enable Notification Access for C.Y.R.U.S. in Settings > Privacy & Permissions.",
                 succeeded = false
             )
         }
@@ -114,7 +114,7 @@ class DeviceActionExecutor(private val context: Context) {
         ) {
             return DeviceExecutionResult(
                 handled = true,
-                reply = "Please enable Notification Access for JARVIS in Settings > Privacy & Permissions so I can reply to messages.",
+                reply = "Please enable Notification Access for C.Y.R.U.S. in Settings > Privacy & Permissions so I can reply to messages.",
                 succeeded = false
             )
         }
@@ -272,7 +272,7 @@ class DeviceActionExecutor(private val context: Context) {
             }
         } catch (e: Exception) {
             JarvisLogger.w("DeviceActions", "Clipboard read denied or failed", e)
-            DeviceExecutionResult(true, "Android restricted clipboard access. Please open JARVIS first and tap the clipboard button.", succeeded = false)
+            DeviceExecutionResult(true, "Android restricted clipboard access. Please open C.Y.R.U.S. first and tap the clipboard button.", succeeded = false)
         }
     }
 
@@ -389,7 +389,7 @@ class DeviceActionExecutor(private val context: Context) {
         if (service == null) {
             return DeviceExecutionResult(
                 handled = true,
-                reply = "To control system navigation like ${action.label}, please enable the optional JARVIS Accessibility Service in Settings > Privacy.",
+                reply = "To control system navigation like ${action.label}, please enable the optional C.Y.R.U.S. Accessibility Service in Settings > Privacy.",
                 succeeded = false
             )
         }

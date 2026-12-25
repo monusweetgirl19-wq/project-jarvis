@@ -163,7 +163,7 @@ fun SettingsScreen(
                 },
                 title = {
                     Column {
-                        Text("JARVIS Systems", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                        Text("C.Y.R.U.S. Systems", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                         Text(
                             "Configuration & Diagnostics",
                             fontSize = 12.sp,
@@ -186,14 +186,14 @@ fun SettingsScreen(
                 SectionCard("GENERAL", Icons.Default.Tune, palette) {
                     ToggleRow(
                         title = "Floating Arc Reactor Bubble",
-                        subtitle = "Keep JARVIS accessible above other apps",
+                        subtitle = "Keep C.Y.R.U.S. accessible above other apps",
                         checked = settings.floatingBubbleEnabled,
                         palette = palette,
                         onCheckedChange = { enabled -> onUpdateSettings { it.copy(floatingBubbleEnabled = enabled) } }
                     )
                     ToggleRow(
-                        title = "Hey Jarvis Wake Word (Offline)",
-                        subtitle = "Runs bundled openWakeWord ONNX locally • Uses mic foreground notice",
+                        title = "Hey Cyrus Wake Word (Offline)",
+                        subtitle = "Runs bundled sherpa-onnx Zipformer KWS locally • Uses mic foreground notice",
                         checked = settings.wakeWordEnabled,
                         palette = palette,
                         onCheckedChange = { enabled -> onUpdateSettings { it.copy(wakeWordEnabled = enabled) } }
@@ -530,7 +530,7 @@ fun SettingsScreen(
                     TextButton(onClick = onTestVoice) {
                         Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.primary)
                         Spacer(Modifier.width(6.dp))
-                        Text("Test JARVIS Voice", color = palette.primary)
+                        Text("Test Cyrus Voice", color = palette.primary)
                     }
                 }
             }
@@ -641,10 +641,10 @@ fun SettingsScreen(
             // 6. PRIVACY & PERMISSIONS
             item {
                 SectionCard("PRIVACY & PERMISSIONS", Icons.Default.Security, palette) {
-                    PermissionRow("Microphone", "Voice input & offline 'Hey Jarvis' wake word", permissions.microphone, palette, onRequestMicrophone)
+                    PermissionRow("Microphone", "Voice input & offline 'Hey Cyrus' wake word", permissions.microphone, palette, onRequestMicrophone)
                     PermissionRow("Display Over Other Apps", "Floating bubble & edge listening glow", permissions.overlay, palette, onRequestOverlay)
                     PermissionRow("Notifications", "Shows clear indicator when microphone is active", permissions.notifications, palette, onRequestNotifications)
-                    PermissionRow("Notification Access (WhatsApp & Instagram)", "Lets JARVIS read incoming messages and reply only when you ask", permissions.notificationListener, palette, onRequestNotificationListener)
+                    PermissionRow("Notification Access (WhatsApp & Instagram)", "Lets C.Y.R.U.S. read incoming messages and reply only when you ask", permissions.notificationListener, palette, onRequestNotificationListener)
                     PermissionRow("Accessibility (Optional)", "Global actions only (Home, Back, Screenshot). Never reads screen data.", permissions.accessibility, palette, onRequestAccessibility)
 
                     HorizontalDivider(
@@ -660,7 +660,7 @@ fun SettingsScreen(
                     )
                     ToggleRow(
                         title = "Confirm Before Sending Replies",
-                        subtitle = "JARVIS asks \"Say confirm to send, or cancel\" before replying",
+                        subtitle = "C.Y.R.U.S. asks \"Say confirm to send, or cancel\" before replying",
                         checked = settings.confirmBeforeSendingReply,
                         palette = palette,
                         onCheckedChange = { enabled -> onUpdateSettings { it.copy(confirmBeforeSendingReply = enabled) } }
@@ -725,7 +725,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showClearAllDialog = false },
             containerColor = palette.surfaceElevated,
-            title = { Text("Reset all JARVIS data?", color = palette.error) },
+            title = { Text("Reset all C.Y.R.U.S. data?", color = palette.error) },
             text = {
                 Text(
                     "This wipes conversation history, saved memories, preferences, and your encrypted OpenRouter API key.",
