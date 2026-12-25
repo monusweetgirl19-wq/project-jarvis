@@ -16,8 +16,8 @@ object OverlayServiceController {
         val intent = Intent(context, JarvisOverlayService::class.java)
         try {
             ContextCompat.startForegroundService(context, intent)
-        } catch (e: Exception) {
-            JarvisLogger.e("OverlayController", "Failed starting overlay foreground service", e)
+        } catch (t: Throwable) {
+            JarvisLogger.e("OverlayController", "Failed starting overlay foreground service", t)
         }
     }
 
@@ -26,17 +26,14 @@ object OverlayServiceController {
             .setAction(JarvisOverlayService.ACTION_STOP)
         try {
             context.startService(intent)
-        } catch (_: Exception) {
-            context.stopService(Intent(context, JarvisOverlayService::class.java))
+        } catch (_: Throwable) {
+            runCatching { context.stopService(Intent(context, JarvisOverlayService::class.java)) }
         }
     }
 
     fun refreshNotification(context: Context) {
         val intent = Intent(context, JarvisOverlayService::class.java)
             .setAction(JarvisOverlayService.ACTION_REFRESH_NOTIFICATION)
-        try {
-            context.startService(intent)
-        } catch (_: Exception) {
-        }
+        runCatching { context.startService(intent) }
     }
 }

@@ -47,10 +47,16 @@ class JarvisTextToSpeech(
     private val _unavailableReason = MutableStateFlow<String?>(null)
     val unavailableReason: StateFlow<String?> = _unavailableReason.asStateFlow()
 
+    @Volatile
     private var preferredVoiceName: String = ""
+    @Volatile
     private var preferBritish: Boolean = true
+    @Volatile
     private var speechRate: Float = 1.02f
+    @Volatile
     private var speechPitch: Float = 0.94f
+
+    private val ttsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private val pulseRunnable = object : Runnable {
         override fun run() {
@@ -72,7 +78,7 @@ class JarvisTextToSpeech(
                     initialized = true
                     _isReady.value = true
                     _unavailableReason.value = null
-                    setupListener()
+                    runCatching { setupListener() }
                     refreshVoices()
                     applyVoicePreferences(preferredVoiceName, preferBritish, speechRate, speechPitch)
                 } else {
@@ -82,9 +88,9 @@ class JarvisTextToSpeech(
                     JarvisLogger.w(TAG, "TTS initialization failed with status=$status")
                 }
             }
-        } catch (e: Exception) {
-            _unavailableReason.value = "Unable to start Text-to-Speech: ${e.message ?: "unavailable"}"
-            JarvisLogger.e(TAG, "TTS exception on init", e)
+        } catch (t: Throwable) {
+            _unavailableReason.value = "Unable to start Text-to-Speech: ${t.message ?: "unavailable"}"
+            JarvisLogger.e(TAG, "TTS exception on init", t)
         }
     }
 
@@ -96,33 +102,41 @@ class JarvisTextToSpeech(
     ) {
         preferredVoiceName = voiceName
         preferBritish = preferBritishEnglish
-        speechRate = rate.coerceIn(0.6f, 1.8f)
-        speechPitch = pitch.coerceIn(0.6f, 1.6f)
+        val safeRate = rate.coerceIn(0.6f, 1.8f)
+        val safePitch = pitch.coerceIn(0.6f, 1.6f)
+        speechRate = safeRate
+        speechPitch = safePitch
 
         val engine = tts ?: return
         if (!initialized) return
 
-        try {
-            engine.setSpeechRate(speechRate)
-            engine.setPitch(speechPitch)
+        // Run Binder IPC (engine.voices / engine.voice) off the main thread to avoid UI freezes/ANRs
+        runCatching {
+            ttsExecutor.execute {
+                try {
+                    if (!initialized) return@execute
+                    engine.setSpeechRate(safeRate)
+                    engine.setPitch(safePitch)
 
-            val voices = engine.voices?.toList().orEmpty()
-            val selected: Voice? = when {
-                voiceName.isNotBlank() -> voices.firstOrNull { it.name == voiceName }
-                preferBritishEnglish -> selectBestBritishVoice(voices)
-                else -> voices.firstOrNull { it.locale.language == "en" && !it.isNetworkConnectionRequired }
-            }
+                    val voices = runCatching { engine.voices?.toList().orEmpty() }.getOrDefault(emptyList())
+                    val selected: Voice? = when {
+                        voiceName.isNotBlank() -> voices.firstOrNull { it.name == voiceName }
+                        preferBritishEnglish -> selectBestBritishVoice(voices)
+                        else -> voices.firstOrNull { it.locale?.language == "en" && !it.isNetworkConnectionRequired }
+                    }
 
-            if (selected != null) {
-                engine.voice = selected
-            } else if (preferBritishEnglish) {
-                val res = engine.setLanguage(Locale.UK)
-                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    engine.setLanguage(Locale.US)
+                    if (selected != null) {
+                        engine.voice = selected
+                    } else if (preferBritishEnglish) {
+                        val res = engine.setLanguage(Locale.UK)
+                        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                            engine.setLanguage(Locale.US)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    JarvisLogger.w(TAG, "Failed applying voice preferences safely", t)
                 }
             }
-        } catch (e: Exception) {
-            JarvisLogger.w(TAG, "Failed applying voice preferences", e)
         }
     }
 
@@ -143,8 +157,8 @@ class JarvisTextToSpeech(
                 val queueMode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
                 val id = UUID.randomUUID().toString()
                 engine.speak(text, queueMode, null, id)
-            } catch (e: Exception) {
-                JarvisLogger.e(TAG, "TTS speak failed", e)
+            } catch (t: Throwable) {
+                JarvisLogger.e(TAG, "TTS speak failed", t)
                 _isSpeaking.value = false
                 onSpeakingFinished()
                 onError("Unable to speak response.")
@@ -154,10 +168,7 @@ class JarvisTextToSpeech(
 
     fun stop() {
         mainHandler.post {
-            try {
-                tts?.stop()
-            } catch (_: Exception) {
-            }
+            runCatching { tts?.stop() }
             if (_isSpeaking.value) {
                 _isSpeaking.value = false
                 onSpeechEnergy(0f)
@@ -168,40 +179,47 @@ class JarvisTextToSpeech(
 
     fun release() {
         mainHandler.removeCallbacks(pulseRunnable)
-        try {
-            tts?.stop()
-            tts?.shutdown()
-        } catch (_: Exception) {
-        }
-        tts = null
         initialized = false
         _isReady.value = false
+        runCatching { tts?.stop() }
+        runCatching { tts?.shutdown() }
+        tts = null
+        runCatching { ttsExecutor.shutdownNow() }
     }
 
     fun refreshVoices() {
         val engine = tts ?: return
         if (!initialized) return
-        val list = engine.voices.orEmpty()
-            .filter { it.locale.language.equals("en", ignoreCase = true) }
-            .sortedWith(
-                compareByDescending<Voice> { it.locale.country.equals("GB", ignoreCase = true) }
-                    .thenByDescending { !it.isNetworkConnectionRequired }
-                    .thenBy { it.name }
-            )
-            .map { voice ->
-                val isBritish = voice.locale.country.equals("GB", ignoreCase = true)
-                val offline = !voice.isNetworkConnectionRequired
-                val region = voice.locale.displayCountry.ifBlank { voice.locale.toLanguageTag() }
-                val tag = if (offline) "Offline" else "Online"
-                VoiceOption(
-                    name = voice.name,
-                    displayLabel = "$region • ${voice.name.substringAfterLast('-').take(16)} ($tag)",
-                    localeTag = voice.locale.toLanguageTag(),
-                    isOffline = offline,
-                    isBritish = isBritish
-                )
+        runCatching {
+            ttsExecutor.execute {
+                try {
+                    val list = engine.voices.orEmpty()
+                        .filter { it != null && it.locale?.language.equals("en", ignoreCase = true) }
+                        .sortedWith(
+                            compareByDescending<Voice> { it.locale?.country.equals("GB", ignoreCase = true) }
+                                .thenByDescending { !it.isNetworkConnectionRequired }
+                                .thenBy { it.name.orEmpty() }
+                        )
+                        .map { voice ->
+                            val isBritish = voice.locale?.country.equals("GB", ignoreCase = true)
+                            val offline = !voice.isNetworkConnectionRequired
+                            val region = voice.locale?.displayCountry?.ifBlank { voice.locale?.toLanguageTag().orEmpty() }.orEmpty()
+                            val tag = if (offline) "Offline" else "Online"
+                            val safeName = voice.name.orEmpty()
+                            VoiceOption(
+                                name = safeName,
+                                displayLabel = "$region • ${safeName.substringAfterLast('-').take(16)} ($tag)",
+                                localeTag = voice.locale?.toLanguageTag().orEmpty(),
+                                isOffline = offline,
+                                isBritish = isBritish
+                            )
+                        }
+                    _availableVoices.value = list
+                } catch (t: Throwable) {
+                    JarvisLogger.w(TAG, "Unable to list TTS voices safely", t)
+                }
             }
-        _availableVoices.value = list
+        }
     }
 
     private fun setupListener() {

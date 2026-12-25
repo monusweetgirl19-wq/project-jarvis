@@ -16,7 +16,9 @@ import kotlinx.coroutines.flow.map
 
 private val Context.jarvisSettingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "jarvis_settings")
 
-class SettingsRepository(private val context: Context) {
+class SettingsRepository(context: Context) {
+
+    private val appContext = context.applicationContext
 
     private object Keys {
         val START_ON_BOOT = booleanPreferencesKey("start_on_boot")
@@ -50,9 +52,11 @@ class SettingsRepository(private val context: Context) {
         val ACCENT_THEME = stringPreferencesKey("accent_theme")
         val CUSTOM_ACCENT_ARGB = longPreferencesKey("custom_accent_argb")
         val ANIMATION_INTENSITY = floatPreferencesKey("animation_intensity")
+
+        val STABILITY_RESET_V111 = booleanPreferencesKey("stability_mode_v111_applied")
     }
 
-    val settingsFlow: Flow<JarvisSettings> = context.jarvisSettingsDataStore.data.map { prefs ->
+    val settingsFlow: Flow<JarvisSettings> = appContext.jarvisSettingsDataStore.data.map { prefs ->
         val themeName = prefs[Keys.ACCENT_THEME]
         val theme = AccentTheme.entries.firstOrNull { it.name == themeName } ?: AccentTheme.CYAN
         JarvisSettings(
@@ -62,8 +66,8 @@ class SettingsRepository(private val context: Context) {
             bubbleOpacity = prefs[Keys.BUBBLE_OPACITY] ?: 0.94f,
             bubbleX = prefs[Keys.BUBBLE_X] ?: 24,
             bubbleY = prefs[Keys.BUBBLE_Y] ?: 360,
-            wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: true,
-            listeningAnimationEnabled = prefs[Keys.LISTENING_ANIM_ENABLED] ?: true,
+            wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: false,
+            listeningAnimationEnabled = prefs[Keys.LISTENING_ANIM_ENABLED] ?: false,
             autoFallbackEnabled = prefs[Keys.AUTO_FALLBACK_ENABLED] ?: true,
             freeModelsOnly = prefs[Keys.FREE_MODELS_ONLY] ?: true,
             offlineAiMode = prefs[Keys.OFFLINE_AI_MODE] ?: false,
@@ -87,8 +91,23 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun current(): JarvisSettings = settingsFlow.first()
 
+    /**
+     * One-time migration for users upgrading from v1.0.x/v1.1.0 where wakeWordEnabled=true
+     * and listeningAnimationEnabled=true may already be persisted in DataStore.
+     * After this runs once, users can manually toggle wake word back on if desired.
+     */
+    suspend fun applyStabilityDefaultsOnce() {
+        appContext.jarvisSettingsDataStore.edit { prefs ->
+            if (prefs[Keys.STABILITY_RESET_V111] != true) {
+                prefs[Keys.WAKE_WORD_ENABLED] = false
+                prefs[Keys.LISTENING_ANIM_ENABLED] = false
+                prefs[Keys.STABILITY_RESET_V111] = true
+            }
+        }
+    }
+
     suspend fun update(transform: (JarvisSettings) -> JarvisSettings) {
-        context.jarvisSettingsDataStore.edit { prefs ->
+        appContext.jarvisSettingsDataStore.edit { prefs ->
             val current = JarvisSettings(
                 startOnBoot = prefs[Keys.START_ON_BOOT] ?: false,
                 floatingBubbleEnabled = prefs[Keys.FLOATING_BUBBLE_ENABLED] ?: true,
@@ -96,8 +115,8 @@ class SettingsRepository(private val context: Context) {
                 bubbleOpacity = prefs[Keys.BUBBLE_OPACITY] ?: 0.94f,
                 bubbleX = prefs[Keys.BUBBLE_X] ?: 24,
                 bubbleY = prefs[Keys.BUBBLE_Y] ?: 360,
-                wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: true,
-                listeningAnimationEnabled = prefs[Keys.LISTENING_ANIM_ENABLED] ?: true,
+                wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: false,
+                listeningAnimationEnabled = prefs[Keys.LISTENING_ANIM_ENABLED] ?: false,
                 autoFallbackEnabled = prefs[Keys.AUTO_FALLBACK_ENABLED] ?: true,
                 freeModelsOnly = prefs[Keys.FREE_MODELS_ONLY] ?: true,
                 offlineAiMode = prefs[Keys.OFFLINE_AI_MODE] ?: false,
@@ -144,10 +163,14 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.ACCENT_THEME] = updated.accentTheme.name
             prefs[Keys.CUSTOM_ACCENT_ARGB] = updated.customAccentArgb
             prefs[Keys.ANIMATION_INTENSITY] = updated.animationIntensity
+            prefs[Keys.STABILITY_RESET_V111] = true
         }
     }
 
     suspend fun clearAll() {
-        context.jarvisSettingsDataStore.edit { it.clear() }
+        appContext.jarvisSettingsDataStore.edit {
+            it.clear()
+            it[Keys.STABILITY_RESET_V111] = true
+        }
     }
 }

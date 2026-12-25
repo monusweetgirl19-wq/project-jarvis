@@ -34,11 +34,15 @@ class WakeWordEngine(
     private val onStatusError: (String) -> Unit = {}
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val spotterLock = Any()
     private var loopJob: Job? = null
     private var spotter: CyrusKeywordSpotter? = null
 
     @Volatile
     private var threshold: Float = 0.28f
+
+    @Volatile
+    private var appliedThreshold: Float = 0.28f
 
     @Volatile
     private var paused: Boolean = false
@@ -53,8 +57,8 @@ class WakeWordEngine(
     val lastScore: StateFlow<Float> = _lastScore.asStateFlow()
 
     fun setThreshold(value: Float) {
-        // Map UI wakeWordThreshold [0.22..0.80] into sherpa-onnx trigger threshold [0.12..0.60]
-        threshold = (value * 0.68f).coerceIn(0.12f, 0.60f)
+        // Map UI wakeWordThreshold [0.22..0.80] into sherpa-onnx trigger threshold [0.10..0.55]
+        threshold = (value * 0.58f).coerceIn(0.10f, 0.55f)
     }
 
     fun start() {
@@ -66,7 +70,13 @@ class WakeWordEngine(
         if (loopJob?.isActive == true) return
 
         loopJob = scope.launch {
-            runCaptureLoop()
+            try {
+                runCaptureLoop()
+            } catch (t: Throwable) {
+                JarvisLogger.e(TAG, "Wake-word loop failed safely", t)
+                _isRunning.value = false
+                onStatusError("Wake word stopped safely: ${t.message ?: t::class.java.simpleName}")
+            }
         }
     }
 
@@ -103,8 +113,10 @@ class WakeWordEngine(
 
     fun release() {
         stop()
-        spotter?.close()
-        spotter = null
+        synchronized(spotterLock) {
+            runCatching { spotter?.close() }
+            spotter = null
+        }
         scope.cancel()
     }
 
@@ -117,12 +129,22 @@ class WakeWordEngine(
 
     @SuppressLint("MissingPermission")
     private suspend fun CoroutineScope.runCaptureLoop() {
+        val desiredThreshold = threshold
         val localSpotter = try {
-            spotter?.also { it.updateThreshold(threshold) }
-                ?: CyrusKeywordSpotter(context, threshold).also { spotter = it }
-        } catch (e: Exception) {
-            JarvisLogger.e(TAG, "Failed to initialize sherpa-onnx 'Hey Cyrus' spotter", e)
-            onStatusError("Offline wake-word model failed to load: ${e.message ?: "error"}")
+            synchronized(spotterLock) {
+                spotter?.also {
+                    if (desiredThreshold != appliedThreshold) {
+                        it.updateThreshold(desiredThreshold)
+                        appliedThreshold = desiredThreshold
+                    }
+                } ?: CyrusKeywordSpotter(context, desiredThreshold).also {
+                    spotter = it
+                    appliedThreshold = desiredThreshold
+                }
+            }
+        } catch (t: Throwable) {
+            JarvisLogger.e(TAG, "Failed to initialize sherpa-onnx 'Hey Cyrus' spotter", t)
+            onStatusError("Offline wake-word model failed to load: ${t.message ?: t::class.java.simpleName}")
             _isRunning.value = false
             return
         }
@@ -132,6 +154,10 @@ class WakeWordEngine(
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
+        if (minBuf <= 0) {
+            onStatusError("Microphone buffer unavailable for wake word.")
+            return
+        }
         val bufferSize = maxOf(minBuf, CyrusKeywordSpotter.CHUNK_SAMPLES * 4 * 2)
 
         val audioRecord = try {
@@ -142,14 +168,14 @@ class WakeWordEngine(
                 AudioFormat.ENCODING_PCM_16BIT,
                 bufferSize
             )
-        } catch (e: Exception) {
-            JarvisLogger.e(TAG, "AudioRecord creation failed", e)
+        } catch (t: Throwable) {
+            JarvisLogger.e(TAG, "AudioRecord creation failed", t)
             onStatusError("Microphone capture unavailable.")
             return
         }
 
         if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-            audioRecord.release()
+            runCatching { audioRecord.release() }
             onStatusError("Could not initialize microphone for wake word.")
             return
         }
@@ -158,7 +184,7 @@ class WakeWordEngine(
             localSpotter.reset()
             audioRecord.startRecording()
             _isRunning.value = true
-            JarvisLogger.i(TAG, "Offline 'Hey Cyrus' wake-word listener active (threshold=$threshold)")
+            JarvisLogger.i(TAG, "Offline 'Hey Cyrus' wake-word listener active (threshold=$desiredThreshold)")
 
             val chunk = ShortArray(CyrusKeywordSpotter.CHUNK_SAMPLES)
 
@@ -178,11 +204,17 @@ class WakeWordEngine(
                 val rms = sqrt(sumSq / read).toFloat()
                 onMicLevel((rms * 4.5f).coerceIn(0f, 1f))
 
-                localSpotter.updateThreshold(threshold)
+                // Apply threshold update only if user actually changed it
+                val targetThreshold = threshold
+                if (kotlin.math.abs(targetThreshold - appliedThreshold) >= 0.04f) {
+                    appliedThreshold = targetThreshold
+                    localSpotter.updateThreshold(targetThreshold)
+                }
+
                 val keyword = try {
                     localSpotter.processChunk(chunk, read)
-                } catch (e: Exception) {
-                    JarvisLogger.w(TAG, "sherpa-onnx inference error", e)
+                } catch (t: Throwable) {
+                    JarvisLogger.w(TAG, "sherpa-onnx inference error", t)
                     null
                 }
 
@@ -198,8 +230,8 @@ class WakeWordEngine(
             }
         } catch (_: SecurityException) {
             onStatusError("Microphone permission was revoked.")
-        } catch (e: Exception) {
-            JarvisLogger.w(TAG, "Wake-word capture loop stopped", e)
+        } catch (t: Throwable) {
+            JarvisLogger.w(TAG, "Wake-word capture loop stopped", t)
         } finally {
             runCatching {
                 if (audioRecord.recordingState == AudioRecord.RECORDSTATE_RECORDING) {

@@ -23,6 +23,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.jarvis.core.AccentPalette
+import com.jarvis.core.CrashReporter
 import com.jarvis.core.JarvisStateHolder
 import com.jarvis.core.PermissionHelper
 import com.jarvis.deviceintegration.JarvisAccessibilityService
@@ -82,6 +83,7 @@ class MainActivity : ComponentActivity() {
             val voices by app.textToSpeech.availableVoices.collectAsState()
 
             val capability = remember { app.localAiEngine.inspectCapability() }
+            var lastCrashReport by remember { mutableStateOf(CrashReporter.readLastCrash(this@MainActivity)) }
 
             var permissionState by remember { mutableStateOf(readPermissions()) }
             val refreshPermissions = {
@@ -108,6 +110,7 @@ class MainActivity : ComponentActivity() {
             // Re-reads all permissions immediately whenever MainActivity resumes from system Settings
             LaunchedEffect(resumeTick) {
                 refreshPermissions()
+                lastCrashReport = CrashReporter.readLastCrash(this@MainActivity)
             }
 
             MaterialTheme(
@@ -129,6 +132,7 @@ class MainActivity : ComponentActivity() {
                             partialTranscript = partialTranscript,
                             statusMessage = statusMessage,
                             errorMessage = errorMessage,
+                            lastCrashReport = lastCrashReport,
                             activeModelId = activeModelId,
                             connectionStatus = connectionStatus,
                             wakeWordActive = wakeWordActive,
@@ -183,7 +187,11 @@ class MainActivity : ComponentActivity() {
                                 navController.navigate("settings")
                             },
                             onDismissFallbackNotice = { JarvisStateHolder.postFallbackNotice(null) },
-                            onDismissError = { JarvisStateHolder.clearError() }
+                            onDismissError = { JarvisStateHolder.clearError() },
+                            onDismissCrashReport = {
+                                CrashReporter.clearLastCrash(this@MainActivity)
+                                lastCrashReport = null
+                            }
                         )
                     }
 
@@ -204,8 +212,14 @@ class MainActivity : ComponentActivity() {
                             onBack = { navController.popBackStack() },
                             onUpdateSettings = { transform ->
                                 scope.launch {
-                                    app.settingsRepository.update(transform)
-                                    app.syncOverlayService()
+                                    runCatching {
+                                        val prev = app.settingsRepository.current()
+                                        app.settingsRepository.update(transform)
+                                        val next = app.settingsRepository.current()
+                                        if (prev.floatingBubbleEnabled != next.floatingBubbleEnabled) {
+                                            app.syncOverlayService()
+                                        }
+                                    }
                                 }
                             },
                             onSaveApiKey = { key ->

@@ -98,6 +98,7 @@ fun JarvisMainScreen(
     partialTranscript: String,
     statusMessage: String,
     errorMessage: String?,
+    lastCrashReport: String?,
     activeModelId: String,
     connectionStatus: ConnectionStatus,
     wakeWordActive: Boolean,
@@ -118,7 +119,8 @@ fun JarvisMainScreen(
     onMinimizeToBubble: () -> Unit,
     onOpenSettings: () -> Unit,
     onDismissFallbackNotice: () -> Unit,
-    onDismissError: () -> Unit
+    onDismissError: () -> Unit,
+    onDismissCrashReport: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -296,6 +298,90 @@ fun JarvisMainScreen(
                 }
             }
 
+            // Local Crash Log banner (shown after an unexpected crash so the user can copy it)
+            lastCrashReport?.let { report ->
+                var expanded by remember { mutableStateOf(false) }
+                Surface(
+                    color = palette.error.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, palette.error.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Last Crash Report (Saved Locally)",
+                                color = palette.error,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { expanded = !expanded }
+                            )
+                            Text(
+                                if (expanded) "Hide" else "View",
+                                color = palette.textSecondary,
+                                fontSize = 11.sp,
+                                modifier = Modifier
+                                    .clickable { expanded = !expanded }
+                                    .padding(horizontal = 6.dp)
+                            )
+                            Text(
+                                "Copy",
+                                color = palette.glow,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clickable {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("C.Y.R.U.S. Crash Log", report))
+                                        Toast.makeText(context, "Crash log copied", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(horizontal = 6.dp)
+                            )
+                            IconButton(
+                                onClick = onDismissCrashReport,
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Dismiss crash report",
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        if (expanded) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                report,
+                                color = palette.textPrimary,
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                maxLines = 18,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            val summaryLine = report.lineSequence()
+                                .firstOrNull { it.startsWith("Error:") }
+                                ?: report.lineSequence().firstOrNull().orEmpty()
+                            if (summaryLine.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    summaryLine,
+                                    color = palette.textPrimary,
+                                    fontSize = 11.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Setup onboarding chip (compact, non-intrusive)
             if (!hasMicPermission || !hasOverlayPermission || !hasApiKey) {
                 Surface(
@@ -403,7 +489,7 @@ fun JarvisMainScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Tap the Arc Reactor, say \"Hey Cyrus\", or type a command below.",
+                        "Tap the status orb or type below. (\"Hey Cyrus\" wake word is optional in Settings.)",
                         color = palette.textSecondary,
                         fontSize = 13.sp
                     )

@@ -11,8 +11,8 @@ data class JarvisSettings(
     val bubbleOpacity: Float = 0.94f,
     val bubbleX: Int = 24,
     val bubbleY: Int = 360,
-    val wakeWordEnabled: Boolean = true,
-    val listeningAnimationEnabled: Boolean = true,
+    val wakeWordEnabled: Boolean = false,
+    val listeningAnimationEnabled: Boolean = false,
 
     // AI
     val autoFallbackEnabled: Boolean = true,

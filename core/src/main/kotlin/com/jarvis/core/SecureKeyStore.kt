@@ -24,7 +24,15 @@ class SecureKeyStore(context: Context) {
     val hasApiKey: StateFlow<Boolean> = _hasApiKey.asStateFlow()
 
     fun saveApiKey(apiKey: String) {
-        val trimmed = apiKey.trim()
+        val trimmed = apiKey
+            .replace("\r", "")
+            .replace("\n", "")
+            .trim()
+            .removeSurrounding("\"")
+            .removeSurrounding("'")
+            .removePrefix("Bearer ")
+            .removePrefix("bearer ")
+            .trim()
         if (trimmed.isEmpty()) {
             clearApiKey()
             return

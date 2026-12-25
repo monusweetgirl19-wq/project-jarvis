@@ -50,7 +50,7 @@ class OpenRouterClient(
      * catches invalid, revoked, malformed, or unauthorized keys.
      */
     override suspend fun validateApiKey(apiKey: String): ApiKeyCheckResult = withContext(Dispatchers.IO) {
-        val trimmed = apiKey.trim()
+        val trimmed = sanitizeKey(apiKey)
         if (trimmed.isBlank()) {
             return@withContext ApiKeyCheckResult.Invalid("No OpenRouter API key entered.", 401)
         }
@@ -104,8 +104,9 @@ class OpenRouterClient(
                     .header("HTTP-Referer", APP_REFERER)
                     .header("X-Title", APP_TITLE)
                     .get()
-                if (!apiKey.isNullOrBlank()) {
-                    requestBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
+                val cleanKey = apiKey?.let { sanitizeKey(it) }.orEmpty()
+                if (cleanKey.isNotBlank()) {
+                    requestBuilder.header("Authorization", "Bearer $cleanKey")
                 }
 
                 httpClient.newCall(requestBuilder.build()).execute().use { response ->
@@ -130,7 +131,7 @@ class OpenRouterClient(
         temperature: Double,
         maxTokens: Int
     ): OpenRouterCallResult = withContext(Dispatchers.IO) {
-        val cleanKey = apiKey.trim()
+        val cleanKey = sanitizeKey(apiKey)
         if (cleanKey.isBlank()) {
             return@withContext OpenRouterCallResult.Failure(
                 httpCode = 401,
@@ -166,9 +167,12 @@ class OpenRouterClient(
 
                 if (!response.isSuccessful) {
                     val (errCode, serverMsg) = parseErrorObject(rawBody)
-                    val cleanError = JarvisLogger.sanitize(
+                    var cleanError = JarvisLogger.sanitize(
                         serverMsg?.take(220) ?: "HTTP ${response.code}"
                     )
+                    if (response.code == 404 && cleanError.contains("data policy", ignoreCase = true)) {
+                        cleanError = "$cleanError — Enable free models in openrouter.ai/settings/privacy."
+                    }
                     val kind = when (response.code) {
                         401, 403 -> FailureKind.INVALID_API_KEY
                         429 -> FailureKind.RATE_LIMITED
@@ -266,6 +270,18 @@ class OpenRouterClient(
             }
             intCode to combined
         }.getOrDefault(null to null)
+    }
+
+    private fun sanitizeKey(raw: String): String {
+        return raw
+            .replace("\r", "")
+            .replace("\n", "")
+            .trim()
+            .removeSurrounding("\"")
+            .removeSurrounding("'")
+            .removePrefix("Bearer ")
+            .removePrefix("bearer ")
+            .trim()
     }
 
     companion object {

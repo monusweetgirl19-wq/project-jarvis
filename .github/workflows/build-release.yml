@@ -55,22 +55,26 @@ jobs:
             CYRUS-arm64-debug.apk
             CYRUS-debug.apk
 
-      - name: Publish GitHub Release v1.1.0
+      - name: Publish GitHub Release v1.1.1
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: C.Y.R.U.S. v1.1.0 ("Hey Cyrus" Offline Wake Word)
+          tag_name: v1.1.1
+          name: C.Y.R.U.S. v1.1.1 (Stability Mode — Crash Fixes & Crash Reporter)
           files: |
             CYRUS-arm64-debug.apk
             CYRUS-debug.apk
           body: |
-            ## C.Y.R.U.S. v1.1.0 — Cognitive Yield-based Responsive Utility System
+            ## C.Y.R.U.S. v1.1.1 — Stability Mode
 
-            ### What's New
-            - **Full rebrand to C.Y.R.U.S.** (*Cognitive Yield-based Responsive Utility System* / *Cyrus*) across app name, UI wordmark, AI personality prompt, notifications, settings, transcripts, and voice commands.
-            - **Real Offline `"Hey Cyrus"` Wake Word**: Replaced the hardcoded `hey_jarvis` openWakeWord model with **sherpa-onnx v2.0.4** open-vocabulary **Zipformer GigaSpeech 3.3M int8** Keyword Spotter (`5.1 MB` total models bundled inside the APK) configured for `"HEY CYRUS"` and phonetic variants — runs 100% offline with zero API keys or custom training!
-            - **Seamless upgrade**: Kept internal Android package ID `com.jarvis.assistant` so installing this APK upgrades directly over `v1.0.2` without wiping your saved OpenRouter key, memories, or permissions.
-            - **Repo cleanup**: Removed stale `.kotlin/` log files and ignored auto-downloaded AAR binaries.
+            ### What's Fixed
+            - **Removed all flashy animations** for baseline stability: static minimal status orb, static floating button, static waveform bar, and removed the full-screen edge glow overlay window.
+            - **Crash fixes across native wake word, voice & overlay**:
+              - Synchronized all `sherpa-onnx` native calls (`nativeLock` + `closed` guard), stopped per-loop threshold hot-swapping, and wrapped native/audio calls in `Throwable` catches to prevent native use-after-free crashes.
+              - Defaulted **Wake Word (`"Hey Cyrus"`)** and **Edge Glow** to **OFF** on fresh install for crash-free startup (you can toggle wake word on in Settings once you've verified baseline stability).
+              - Hardened `SpeechRecognizer` against OEM exceptions and automatically resets stuck `ERROR_RECOGNIZER_BUSY` / `ERROR_CLIENT` instances.
+              - Hardened `JarvisOverlayService` foreground startup (`SPECIAL_USE` type on Android 14+) and wrapped `OverlayServiceController` and app coroutines against `Throwable`.
+            - **In-App Crash Reporter**: Automatically saves the last uncaught stack trace locally (`filesDir/last_crash.txt`, never uploaded) and displays a banner with **Copy** & **Dismiss** buttons inside the app.
+            - **OpenRouter Key Sanitization & Privacy Hint**: Strips accidental `Bearer ` prefixes, quotes, and newlines when saving/sending keys, and clearly hints about `openrouter.ai/settings/privacy` on HTTP 404 data-policy errors.
 
             ### Downloads
             - **`CYRUS-arm64-debug.apk`** (recommended for modern Android phones & tablets — `arm64-v8a`)

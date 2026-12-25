@@ -26,13 +26,20 @@ class CyrusKeywordSpotter(
     initialThreshold: Float = 0.30f
 ) : Closeable {
 
-    private var spotter: KeywordSpotter
-    private var stream: OnlineStream
+    private val nativeLock = Any()
+    private var spotter: KeywordSpotter? = null
+    private var stream: OnlineStream? = null
+    @Volatile
+    private var closed: Boolean = false
+    @Volatile
     private var currentThreshold: Float = initialThreshold.coerceIn(0.08f, 0.75f)
 
     init {
-        spotter = buildSpotter(currentThreshold)
-        stream = spotter.createStream()
+        synchronized(nativeLock) {
+            val created = buildSpotter(currentThreshold)
+            spotter = created
+            stream = created.createStream()
+        }
         JarvisLogger.i(TAG, "sherpa-onnx 'Hey Cyrus' KWS loaded (threshold=$currentThreshold)")
     }
 
@@ -53,7 +60,7 @@ class CyrusKeywordSpotter(
             ),
             maxActivePaths = 4,
             keywordsFile = "$ASSET_DIR/keywords.txt",
-            keywordsScore = 1.6f,
+            keywordsScore = 1.8f,
             keywordsThreshold = threshold.coerceIn(0.08f, 0.75f),
             numTrailingBlanks = 1
         )
@@ -62,19 +69,33 @@ class CyrusKeywordSpotter(
 
     fun updateThreshold(threshold: Float) {
         val clamped = threshold.coerceIn(0.08f, 0.75f)
-        if (kotlin.math.abs(clamped - currentThreshold) < 0.04f) return
-        currentThreshold = clamped
-        val oldSpotter = spotter
-        val oldStream = stream
-        spotter = buildSpotter(clamped)
-        stream = spotter.createStream()
-        runCatching { oldStream.release() }
-        runCatching { oldSpotter.release() }
-        JarvisLogger.i(TAG, "Updated 'Hey Cyrus' threshold to $clamped")
+        if (closed || kotlin.math.abs(clamped - currentThreshold) < 0.04f) return
+        synchronized(nativeLock) {
+            if (closed || kotlin.math.abs(clamped - currentThreshold) < 0.04f) return
+            try {
+                val newSpotter = buildSpotter(clamped)
+                val newStream = newSpotter.createStream()
+                val oldStream = stream
+                val oldSpotter = spotter
+                spotter = newSpotter
+                stream = newStream
+                currentThreshold = clamped
+                runCatching { oldStream?.release() }
+                runCatching { oldSpotter?.release() }
+                JarvisLogger.i(TAG, "Updated 'Hey Cyrus' threshold to $clamped")
+            } catch (t: Throwable) {
+                JarvisLogger.w(TAG, "Could not update 'Hey Cyrus' threshold safely", t)
+            }
+        }
     }
 
     fun reset() {
-        runCatching { spotter.reset(stream) }
+        synchronized(nativeLock) {
+            if (closed) return
+            val s = spotter ?: return
+            val st = stream ?: return
+            runCatching { s.reset(st) }
+        }
     }
 
     /**
@@ -82,29 +103,48 @@ class CyrusKeywordSpotter(
      * Returns the matched keyword (e.g., "HEY_CYRUS") when detected, or null otherwise.
      */
     fun processChunk(pcm16: ShortArray, count: Int = pcm16.size): String? {
-        if (count <= 0) return null
+        if (closed || count <= 0) return null
         val samples = FloatArray(count)
         for (i in 0 until count) {
             samples[i] = pcm16[i] / 32768.0f
         }
-        stream.acceptWaveform(samples, SAMPLE_RATE)
 
-        var detected: String? = null
-        while (spotter.isReady(stream)) {
-            spotter.decode(stream)
-            val result = spotter.getResult(stream)
-            if (result.keyword.isNotBlank()) {
-                detected = result.keyword
-                spotter.reset(stream)
-                break
+        synchronized(nativeLock) {
+            if (closed) return null
+            val s = spotter ?: return null
+            val st = stream ?: return null
+            return try {
+                st.acceptWaveform(samples, SAMPLE_RATE)
+
+                var detected: String? = null
+                while (s.isReady(st)) {
+                    s.decode(st)
+                    val result = s.getResult(st)
+                    if (result.keyword.isNotBlank()) {
+                        detected = result.keyword
+                        s.reset(st)
+                        break
+                    }
+                }
+                detected
+            } catch (t: Throwable) {
+                JarvisLogger.w(TAG, "sherpa-onnx decode failed safely", t)
+                null
             }
         }
-        return detected
     }
 
     override fun close() {
-        runCatching { stream.release() }
-        runCatching { spotter.release() }
+        synchronized(nativeLock) {
+            if (closed) return
+            closed = true
+            val oldStream = stream
+            val oldSpotter = spotter
+            stream = null
+            spotter = null
+            runCatching { oldStream?.release() }
+            runCatching { oldSpotter?.release() }
+        }
     }
 
     companion object {
