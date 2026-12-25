@@ -71,6 +71,8 @@ class JarvisApplication : Application() {
 
     @Volatile
     private var suppressAutoListenOnce = false
+    @Volatile
+    private var forceListenAfterSpeechOnce = false
     private var activationJob: Job? = null
     private var watchdogJob: Job? = null
 
@@ -149,9 +151,10 @@ class JarvisApplication : Application() {
             onSpeakingFinished = {
                 JarvisStateHolder.setAudioLevel(0f)
                 val settings = JarvisStateHolder.settings.value
-                val shouldAutoListen = settings.autoListenAfterReply &&
+                val forceListen = forceListenAfterSpeechOnce
+                forceListenAfterSpeechOnce = false
+                val shouldAutoListen = (forceListen || (settings.autoListenAfterReply && JarvisStateHolder.isUiVisible.value)) &&
                     !suppressAutoListenOnce &&
-                    JarvisStateHolder.isUiVisible.value &&
                     PermissionHelper.hasMicrophonePermission(this)
                 suppressAutoListenOnce = false
                 if (shouldAutoListen) {
@@ -193,6 +196,7 @@ class JarvisApplication : Application() {
             modelFallbackManager.initialize()
             observeSystemState()
             observeCommands()
+            observeIncomingMessages()
             startCooldownRecoveryLoop()
             if (networkMonitor.isOnline.value) {
                 val existingKey = keyStore.getApiKey()
@@ -200,6 +204,20 @@ class JarvisApplication : Application() {
                     verifyStoredKey(existingKey)
                 }
                 modelFallbackManager.refreshFreeModels(existingKey.ifBlank { null })
+            }
+        }
+    }
+
+    private fun observeIncomingMessages() {
+        appScope.launch {
+            com.jarvis.deviceintegration.MessageNotificationStore.newMessageEvents.collect { msg ->
+                val settings = JarvisStateHolder.settings.value
+                if (!settings.messageNotificationsEnabled || !settings.announceIncomingMessages) return@collect
+                if (JarvisStateHolder.assistantState.value == AssistantState.IDLE) {
+                    wakeWordEngine.pause()
+                    JarvisStateHolder.setWakeWordListening(false)
+                    textToSpeech.speak("New ${msg.app.label} message from ${msg.displaySender()}.")
+                }
             }
         }
     }
@@ -440,9 +458,13 @@ class JarvisApplication : Application() {
             // 1. Check legitimate local Android device actions first
             val command = DeviceCommandParser.parse(text)
             if (command != null) {
-                val execution = deviceActionExecutor.execute(command)
+                val execution = deviceActionExecutor.execute(
+                    command = command,
+                    confirmBeforeSendingReply = settings.confirmBeforeSendingReply
+                )
                 if (execution.handled) {
                     cancelWatchdog()
+                    forceListenAfterSpeechOnce = execution.needsConfirmation
                     memoryRepository.addMessage(
                         conversationId = conversationId,
                         role = "assistant",

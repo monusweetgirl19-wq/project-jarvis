@@ -49,23 +49,23 @@ jobs:
             JARVIS-arm64-debug.apk
             JARVIS-debug.apk
 
-      - name: Publish GitHub Release v1.0.1
+      - name: Publish GitHub Release v1.0.2
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: Project JARVIS v1.0.1 (Crash, Background Orb & OpenRouter Fixes)
+          tag_name: v1.0.2
+          name: Project JARVIS v1.0.2 (WhatsApp & Instagram Read & Reply)
           files: |
             JARVIS-arm64-debug.apk
             JARVIS-debug.apk
           body: |
-            ## Project JARVIS v1.0.1 — Critical Bugfixes
+            ## Project JARVIS v1.0.2 — WhatsApp & Instagram Read & Reply
 
-            ### Fixed
-            - **No more full-app pop-up or crash loop**: Saying **"Hey Jarvis"** or tapping the floating orb now stays cleanly in the background — orb shows **thinking animation**, screen edges light up smoothly, and JARVIS listens & speaks right over whatever app you're using! (**Long-press** the orb or tap the notification to open the full app.)
-            - **Eliminated animation lag & OOM crashes**: Replaced full-screen software-rendered `BlurMaskFilter` bitmaps in `EdgeGlowView` & `FloatingBubbleView` with pure **GPU hardware-accelerated** layered strokes + cached shaders, auto-hiding the overlay (`View.GONE`) when idle.
-            - **Stopped foreground-service thrashing & mic races**: `JarvisOverlayService` no longer re-calls `startForeground()` on state changes, and `WakeWordEngine.pauseAndAwait()` fully releases `AudioRecord` before `SpeechRecognizer` starts.
-            - **Real OpenRouter API key validation**: `Test` now calls OpenRouter's authenticated **`GET /api/v1/key`** endpoint instead of the public `/models` endpoint, and the `ONLINE` status badge reflects actual key validity.
-            - **Updated live free chat models**: Prioritizes **`openrouter/free`** (auto-router) + verified text chat models, excludes audio/music models (`lyria`), removes stale seed IDs, improves flexible error JSON parsing, and raises `max_tokens` to `1024`.
+            ### New Features
+            - **See incoming messages** from **WhatsApp** (standard & Business) and **Instagram** (standard & Lite) via Android's official `NotificationListenerService`.
+            - **Ask hands-free:** *"Do I have any messages?"*, *"Check WhatsApp"*, *"Any Instagram messages?"*, *"Read my messages"*.
+            - **Reply when you tell him:** *"Reply to Rahul on WhatsApp saying I'll call in 10 minutes"*, *"Reply on Instagram: sounds good"*, or *"Reply saying on my way"*.
+            - **Safe by default:** Messages stay strictly on-device in RAM (never sent to OpenRouter), and **Confirm Before Sending** asks *"Say confirm to send, or cancel."* before dispatching via Android's official `RemoteInput`. (Can be toggled in **Settings → Privacy & Permissions**.)
+            - **Optional incoming message announcements** toggle + **Messages** quick-action chip in the main HUD dock.
 
             ### Downloads
             - **`JARVIS-arm64-debug.apk`** (recommended for modern Android phones — `arm64-v8a`)

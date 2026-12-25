@@ -3,4 +3,5 @@
     <string name="app_name">JARVIS</string>
     <string name="accessibility_service_label">JARVIS Global Actions</string>
     <string name="accessibility_service_description">Optional service used strictly to perform system navigation actions when you ask JARVIS (Home, Back, Recents, Notifications, Quick Settings, or Screenshot). JARVIS never reads screen contents, passwords, or private messages.</string>
+    <string name="notification_listener_label">JARVIS Message Reader (WhatsApp &amp; Instagram)</string>
 </resources>

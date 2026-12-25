@@ -91,7 +91,8 @@ data class PermissionStatuses(
     val microphone: Boolean,
     val overlay: Boolean,
     val notifications: Boolean,
-    val accessibility: Boolean
+    val accessibility: Boolean,
+    val notificationListener: Boolean
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -125,7 +126,8 @@ fun SettingsScreen(
     onRequestMicrophone: () -> Unit,
     onRequestOverlay: () -> Unit,
     onRequestNotifications: () -> Unit,
-    onRequestAccessibility: () -> Unit
+    onRequestAccessibility: () -> Unit,
+    onRequestNotificationListener: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var apiKeyInput by remember { mutableStateOf("") }
@@ -642,7 +644,34 @@ fun SettingsScreen(
                     PermissionRow("Microphone", "Voice input & offline 'Hey Jarvis' wake word", permissions.microphone, palette, onRequestMicrophone)
                     PermissionRow("Display Over Other Apps", "Floating bubble & edge listening glow", permissions.overlay, palette, onRequestOverlay)
                     PermissionRow("Notifications", "Shows clear indicator when microphone is active", permissions.notifications, palette, onRequestNotifications)
+                    PermissionRow("Notification Access (WhatsApp & Instagram)", "Lets JARVIS read incoming messages and reply only when you ask", permissions.notificationListener, palette, onRequestNotificationListener)
                     PermissionRow("Accessibility (Optional)", "Global actions only (Home, Back, Screenshot). Never reads screen data.", permissions.accessibility, palette, onRequestAccessibility)
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = palette.primary.copy(alpha = 0.14f)
+                    )
+                    ToggleRow(
+                        title = "Read WhatsApp & Instagram Messages",
+                        subtitle = "Keep recent messages locally in RAM (never sent to OpenRouter)",
+                        checked = settings.messageNotificationsEnabled,
+                        palette = palette,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(messageNotificationsEnabled = enabled) } }
+                    )
+                    ToggleRow(
+                        title = "Confirm Before Sending Replies",
+                        subtitle = "JARVIS asks \"Say confirm to send, or cancel\" before replying",
+                        checked = settings.confirmBeforeSendingReply,
+                        palette = palette,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(confirmBeforeSendingReply = enabled) } }
+                    )
+                    ToggleRow(
+                        title = "Announce New Messages Aloud",
+                        subtitle = "Quietly announce sender name when idle",
+                        checked = settings.announceIncomingMessages,
+                        palette = palette,
+                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(announceIncomingMessages = enabled) } }
+                    )
 
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 10.dp),

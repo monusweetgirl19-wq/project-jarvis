@@ -6,6 +6,14 @@ sealed interface DeviceCommand {
     data class SetTimer(val durationSeconds: Int, val label: String? = null) : DeviceCommand
     data class SetFlashlight(val enabled: Boolean) : DeviceCommand
     data object SystemDiagnostics : DeviceCommand
+    data class CheckMessages(val app: MessagingApp = MessagingApp.ANY) : DeviceCommand
+    data class ReplyToMessage(
+        val recipient: String?,
+        val replyText: String,
+        val app: MessagingApp = MessagingApp.ANY
+    ) : DeviceCommand
+    data object ConfirmPendingReply : DeviceCommand
+    data object CancelPendingReply : DeviceCommand
     data class WebSearch(val query: String) : DeviceCommand
     data class OpenUrl(val url: String) : DeviceCommand
     data class OpenSettings(val section: SettingsSection) : DeviceCommand

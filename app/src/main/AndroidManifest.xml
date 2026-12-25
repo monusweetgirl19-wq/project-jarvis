@@ -70,6 +70,16 @@
                 android:resource="@xml/jarvis_accessibility_service" />
         </service>
 
+        <service
+            android:name="com.jarvis.deviceintegration.JarvisNotificationListenerService"
+            android:exported="true"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name="com.jarvis.overlay.BootReceiver"
             android:enabled="true"

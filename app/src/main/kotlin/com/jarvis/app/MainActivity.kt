@@ -295,6 +295,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onRequestAccessibility = {
                                 startActivity(PermissionHelper.accessibilitySettingsIntent())
+                            },
+                            onRequestNotificationListener = {
+                                startActivity(PermissionHelper.notificationListenerSettingsIntent())
                             }
                         )
                     }
@@ -367,6 +370,10 @@ class MainActivity : ComponentActivity() {
             accessibility = PermissionHelper.isAccessibilityServiceEnabled(
                 this,
                 JarvisAccessibilityService::class.java.name
+            ),
+            notificationListener = PermissionHelper.isNotificationListenerEnabled(
+                this,
+                com.jarvis.deviceintegration.JarvisNotificationListenerService::class.java.name
             )
         )
     }

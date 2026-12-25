@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
@@ -487,6 +488,14 @@ fun JarvisMainScreen(
                             .fillMaxWidth()
                             .padding(bottom = 8.dp)
                     ) {
+                        item {
+                            QuickActionChip(
+                                icon = Icons.Default.ChatBubbleOutline,
+                                label = "Messages",
+                                palette = palette,
+                                onClick = { onSendMessage("Check my messages") }
+                            )
+                        }
                         item {
                             QuickActionChip(
                                 icon = Icons.Default.Bolt,

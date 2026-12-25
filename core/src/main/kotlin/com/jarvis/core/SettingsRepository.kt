@@ -41,6 +41,10 @@ class SettingsRepository(private val context: Context) {
         val WAKE_WORD_SENSITIVITY = floatPreferencesKey("wake_word_sensitivity")
         val AUTO_LISTEN_AFTER_REPLY = booleanPreferencesKey("auto_listen_after_reply")
 
+        val MESSAGE_NOTIFICATIONS_ENABLED = booleanPreferencesKey("message_notifications_enabled")
+        val CONFIRM_BEFORE_SENDING_REPLY = booleanPreferencesKey("confirm_before_sending_reply")
+        val ANNOUNCE_INCOMING_MESSAGES = booleanPreferencesKey("announce_incoming_messages")
+
         val MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
 
         val ACCENT_THEME = stringPreferencesKey("accent_theme")
@@ -71,6 +75,9 @@ class SettingsRepository(private val context: Context) {
             speechPitch = prefs[Keys.SPEECH_PITCH] ?: 0.94f,
             wakeWordSensitivity = prefs[Keys.WAKE_WORD_SENSITIVITY] ?: 0.55f,
             autoListenAfterReply = prefs[Keys.AUTO_LISTEN_AFTER_REPLY] ?: true,
+            messageNotificationsEnabled = prefs[Keys.MESSAGE_NOTIFICATIONS_ENABLED] ?: true,
+            confirmBeforeSendingReply = prefs[Keys.CONFIRM_BEFORE_SENDING_REPLY] ?: true,
+            announceIncomingMessages = prefs[Keys.ANNOUNCE_INCOMING_MESSAGES] ?: false,
             memoryEnabled = prefs[Keys.MEMORY_ENABLED] ?: true,
             accentTheme = theme,
             customAccentArgb = prefs[Keys.CUSTOM_ACCENT_ARGB] ?: 0xFF00E5FF,
@@ -102,6 +109,9 @@ class SettingsRepository(private val context: Context) {
                 speechPitch = prefs[Keys.SPEECH_PITCH] ?: 0.94f,
                 wakeWordSensitivity = prefs[Keys.WAKE_WORD_SENSITIVITY] ?: 0.55f,
                 autoListenAfterReply = prefs[Keys.AUTO_LISTEN_AFTER_REPLY] ?: true,
+                messageNotificationsEnabled = prefs[Keys.MESSAGE_NOTIFICATIONS_ENABLED] ?: true,
+                confirmBeforeSendingReply = prefs[Keys.CONFIRM_BEFORE_SENDING_REPLY] ?: true,
+                announceIncomingMessages = prefs[Keys.ANNOUNCE_INCOMING_MESSAGES] ?: false,
                 memoryEnabled = prefs[Keys.MEMORY_ENABLED] ?: true,
                 accentTheme = AccentTheme.entries.firstOrNull { it.name == prefs[Keys.ACCENT_THEME] } ?: AccentTheme.CYAN,
                 customAccentArgb = prefs[Keys.CUSTOM_ACCENT_ARGB] ?: 0xFF00E5FF,
@@ -127,6 +137,9 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.SPEECH_PITCH] = updated.speechPitch
             prefs[Keys.WAKE_WORD_SENSITIVITY] = updated.wakeWordSensitivity
             prefs[Keys.AUTO_LISTEN_AFTER_REPLY] = updated.autoListenAfterReply
+            prefs[Keys.MESSAGE_NOTIFICATIONS_ENABLED] = updated.messageNotificationsEnabled
+            prefs[Keys.CONFIRM_BEFORE_SENDING_REPLY] = updated.confirmBeforeSendingReply
+            prefs[Keys.ANNOUNCE_INCOMING_MESSAGES] = updated.announceIncomingMessages
             prefs[Keys.MEMORY_ENABLED] = updated.memoryEnabled
             prefs[Keys.ACCENT_THEME] = updated.accentTheme.name
             prefs[Keys.CUSTOM_ACCENT_ARGB] = updated.customAccentArgb

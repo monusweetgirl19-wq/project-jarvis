@@ -24,7 +24,7 @@ class DeviceActionExecutor(private val context: Context) {
     @Volatile
     private var flashlightOn = false
 
-    fun execute(command: DeviceCommand): DeviceExecutionResult {
+    fun execute(command: DeviceCommand, confirmBeforeSendingReply: Boolean = true): DeviceExecutionResult {
         return when (command) {
             is DeviceCommand.TellTime -> {
                 val time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
@@ -48,6 +48,14 @@ class DeviceActionExecutor(private val context: Context) {
 
             is DeviceCommand.SystemDiagnostics -> runDiagnostics()
 
+            is DeviceCommand.CheckMessages -> checkMessages(command.app)
+
+            is DeviceCommand.ReplyToMessage -> replyToMessage(command, confirmBeforeSendingReply)
+
+            is DeviceCommand.ConfirmPendingReply -> confirmPendingReply()
+
+            is DeviceCommand.CancelPendingReply -> cancelPendingReply()
+
             is DeviceCommand.WebSearch -> webSearch(command.query)
 
             is DeviceCommand.OpenUrl -> openUrl(command.url)
@@ -55,6 +63,109 @@ class DeviceActionExecutor(private val context: Context) {
             is DeviceCommand.OpenSettings -> openSettings(command.section)
 
             is DeviceCommand.AccessibilityAction -> performAccessibilityAction(command.action)
+        }
+    }
+
+    fun checkMessages(app: MessagingApp = MessagingApp.ANY): DeviceExecutionResult {
+        if (!com.jarvis.core.PermissionHelper.isNotificationListenerEnabled(
+                context,
+                JarvisNotificationListenerService::class.java.name
+            )
+        ) {
+            return DeviceExecutionResult(
+                handled = true,
+                reply = "To see your WhatsApp and Instagram messages, please enable Notification Access for JARVIS in Settings > Privacy & Permissions.",
+                succeeded = false
+            )
+        }
+
+        val unread = MessageNotificationStore.getUnread(app)
+        if (unread.isEmpty()) {
+            val allRecent = MessageNotificationStore.messages.value.filter {
+                app == MessagingApp.ANY || it.app == app
+            }
+            if (allRecent.isEmpty()) {
+                val label = if (app == MessagingApp.ANY) "WhatsApp or Instagram" else app.label
+                return DeviceExecutionResult(true, "You have no new $label messages right now.")
+            }
+            val latest = allRecent.first()
+            return DeviceExecutionResult(
+                true,
+                "No unread ${app.label} messages. The most recent was from ${latest.displaySender()} on ${latest.app.label}: \"${latest.text}\"."
+            )
+        }
+
+        val summary = unread.take(4).joinToString(" ") { msg ->
+            "On ${msg.app.label}, ${msg.displaySender()} says: \"${msg.text}\"."
+        }
+        val extra = if (unread.size > 4) " And ${unread.size - 4} more." else ""
+        val hint = if (unread.first().canReply) " You can tell me to reply anytime." else ""
+        return DeviceExecutionResult(
+            true,
+            "You have ${unread.size} unread ${if (unread.size == 1) "message" else "messages"}. $summary$extra$hint"
+        )
+    }
+
+    private fun replyToMessage(command: DeviceCommand.ReplyToMessage, confirmFirst: Boolean): DeviceExecutionResult {
+        if (!com.jarvis.core.PermissionHelper.isNotificationListenerEnabled(
+                context,
+                JarvisNotificationListenerService::class.java.name
+            )
+        ) {
+            return DeviceExecutionResult(
+                handled = true,
+                reply = "Please enable Notification Access for JARVIS in Settings > Privacy & Permissions so I can reply to messages.",
+                succeeded = false
+            )
+        }
+
+        val target = MessageNotificationStore.findBestTarget(command.recipient, command.app)
+        if (target == null) {
+            val who = command.recipient?.let { "from $it " } ?: ""
+            val where = if (command.app == MessagingApp.ANY) "WhatsApp or Instagram" else command.app.label
+            return DeviceExecutionResult(
+                handled = true,
+                reply = "I couldn't find an active $where notification ${who}to reply to.",
+                succeeded = false
+            )
+        }
+        if (!target.canReply) {
+            return DeviceExecutionResult(
+                handled = true,
+                reply = "That ${target.app.label} notification from ${target.sender} doesn't allow quick replies.",
+                succeeded = false
+            )
+        }
+
+        return if (confirmFirst) {
+            MessageNotificationStore.setPendingReply(PendingReply(target = target, replyText = command.replyText))
+            DeviceExecutionResult(
+                handled = true,
+                reply = "Ready to reply to ${target.displaySender()} on ${target.app.label}: \"${command.replyText}\". Say confirm to send, or cancel.",
+                needsConfirmation = true
+            )
+        } else {
+            dispatchReply(target, command.replyText)
+        }
+    }
+
+    fun confirmPendingReply(): DeviceExecutionResult {
+        val pending = MessageNotificationStore.pendingReply.value
+            ?: return DeviceExecutionResult(true, "There is no pending message reply to send.", succeeded = false)
+        return dispatchReply(pending.target, pending.replyText)
+    }
+
+    fun cancelPendingReply(): DeviceExecutionResult {
+        MessageNotificationStore.clearPendingReply()
+        return DeviceExecutionResult(true, "Reply cancelled.")
+    }
+
+    private fun dispatchReply(target: IncomingMessage, replyText: String): DeviceExecutionResult {
+        return when (val result = MessageNotificationStore.sendReply(context, target, replyText)) {
+            is ReplySendResult.Sent ->
+                DeviceExecutionResult(true, "Sent your ${result.appName} reply to ${result.recipient}.")
+            is ReplySendResult.Failed ->
+                DeviceExecutionResult(true, result.reason, succeeded = false)
         }
     }
 

@@ -29,6 +29,11 @@ data class JarvisSettings(
     val wakeWordSensitivity: Float = 0.55f, // 0.1 = strict (high threshold), 0.9 = very sensitive
     val autoListenAfterReply: Boolean = true,
 
+    // Messages (WhatsApp & Instagram notifications)
+    val messageNotificationsEnabled: Boolean = true,
+    val confirmBeforeSendingReply: Boolean = true,
+    val announceIncomingMessages: Boolean = false,
+
     // Memory
     val memoryEnabled: Boolean = true,
 

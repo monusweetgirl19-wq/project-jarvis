@@ -50,6 +50,21 @@ object PermissionHelper {
         return false
     }
 
+    fun isNotificationListenerEnabled(context: Context, serviceClassName: String): Boolean {
+        val expected = ComponentName(context.packageName, serviceClassName)
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            "enabled_notification_listeners"
+        ) ?: return false
+        val splitter = TextUtils.SimpleStringSplitter(':')
+        splitter.setString(enabled)
+        while (splitter.hasNext()) {
+            val componentName = ComponentName.unflattenFromString(splitter.next())
+            if (componentName == expected) return true
+        }
+        return false
+    }
+
     fun overlaySettingsIntent(context: Context): Intent {
         return Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -59,6 +74,11 @@ object PermissionHelper {
 
     fun accessibilitySettingsIntent(): Intent {
         return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    fun notificationListenerSettingsIntent(): Intent {
+        return Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 

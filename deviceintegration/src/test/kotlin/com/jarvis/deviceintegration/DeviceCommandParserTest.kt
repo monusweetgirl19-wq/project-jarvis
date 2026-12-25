@@ -42,6 +42,48 @@ class DeviceCommandParserTest {
     }
 
     @Test
+    fun `parses whatsapp and instagram message check and reply commands`() {
+        assertEquals(DeviceCommand.CheckMessages(MessagingApp.ANY), DeviceCommandParser.parse("Do I have any messages?"))
+        assertEquals(DeviceCommand.CheckMessages(MessagingApp.WHATSAPP), DeviceCommandParser.parse("Check my WhatsApp messages"))
+        assertEquals(DeviceCommand.CheckMessages(MessagingApp.INSTAGRAM), DeviceCommandParser.parse("Any insta messages?"))
+
+        assertEquals(
+            DeviceCommand.ReplyToMessage("Rahul", "I'll call you soon", MessagingApp.WHATSAPP),
+            DeviceCommandParser.parse("Reply to Rahul on WhatsApp saying I'll call you soon")
+        )
+        assertEquals(
+            DeviceCommand.ReplyToMessage(null, "sounds good", MessagingApp.INSTAGRAM),
+            DeviceCommandParser.parse("Reply on Instagram: sounds good")
+        )
+        assertEquals(
+            DeviceCommand.ReplyToMessage(null, "on my way", MessagingApp.ANY),
+            DeviceCommandParser.parse("Reply saying on my way")
+        )
+
+        // Confirm / cancel only trigger when a reply is actually pending
+        MessageNotificationStore.clearPendingReply()
+        assertNull(DeviceCommandParser.parse("confirm"))
+
+        MessageNotificationStore.setPendingReply(
+            PendingReply(
+                target = IncomingMessage(
+                    key = "k1",
+                    app = MessagingApp.WHATSAPP,
+                    packageName = "com.whatsapp",
+                    sender = "Rahul",
+                    conversationTitle = null,
+                    text = "Hey!",
+                    timestampMs = 1000L
+                ),
+                replyText = "On my way"
+            )
+        )
+        assertEquals(DeviceCommand.ConfirmPendingReply, DeviceCommandParser.parse("confirm"))
+        assertEquals(DeviceCommand.CancelPendingReply, DeviceCommandParser.parse("cancel"))
+        MessageNotificationStore.clearPendingReply()
+    }
+
+    @Test
     fun `returns null for regular conversational messages`() {
         assertNull(DeviceCommandParser.parse("Explain how black holes form."))
         assertTrue(DeviceCommandParser.parse("go home") is DeviceCommand.AccessibilityAction)
