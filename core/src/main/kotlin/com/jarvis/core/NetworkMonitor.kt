@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class NetworkMonitor(context: Context) {
 
     private val connectivityManager =
-        context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
     private val _isOnline = MutableStateFlow(checkCurrentConnectivity())
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
@@ -39,21 +39,20 @@ class NetworkMonitor(context: Context) {
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .build()
             connectivityManager.registerNetworkCallback(request, callback)
-        } catch (e: Exception) {
-            JarvisLogger.w("NetworkMonitor", "Unable to register network callback", e)
+        } catch (t: Throwable) {
+            JarvisLogger.w("NetworkMonitor", "Unable to register network callback", t)
         }
     }
 
     fun stop() {
-        try {
-            connectivityManager.unregisterNetworkCallback(callback)
-        } catch (_: Exception) {
-        }
+        runCatching { connectivityManager.unregisterNetworkCallback(callback) }
     }
 
     fun checkCurrentConnectivity(): Boolean {
-        val activeNetwork = connectivityManager.activeNetwork ?: return false
-        val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        return runCatching {
+            val activeNetwork = connectivityManager.activeNetwork ?: return false
+            val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
     }
 }

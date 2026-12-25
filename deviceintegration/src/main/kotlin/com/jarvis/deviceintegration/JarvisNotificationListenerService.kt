@@ -5,7 +5,6 @@ import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import androidx.core.app.NotificationCompat
 import com.jarvis.core.JarvisLogger
 import com.jarvis.core.JarvisStateHolder
 
@@ -42,30 +41,34 @@ class JarvisNotificationListenerService : NotificationListenerService() {
     }
 
     private fun processNotification(sbn: StatusBarNotification) {
-        val app = MessagingApp.fromPackage(sbn.packageName) ?: return
-        val notification = sbn.notification ?: return
+        try {
+            val app = MessagingApp.fromPackage(sbn.packageName) ?: return
+            val notification = sbn.notification ?: return
 
-        // Skip group summary placeholders (e.g., "3 messages from 2 chats")
-        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+            // Skip group summary placeholders (e.g., "3 messages from 2 chats")
+            if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
-        val extras = notification.extras ?: return
-        val (sender, conversationTitle, messageText) = extractMessageDetails(extras, app) ?: return
+            val extras = notification.extras ?: return
+            val (sender, conversationTitle, messageText) = extractMessageDetails(extras, app) ?: return
 
-        if (shouldIgnoreSystemText(messageText)) return
+            if (shouldIgnoreSystemText(messageText)) return
 
-        val replyAction = findReplyAction(notification)
-        val msg = IncomingMessage(
-            key = sbn.key,
-            app = app,
-            packageName = sbn.packageName,
-            sender = sender,
-            conversationTitle = conversationTitle,
-            text = messageText,
-            timestampMs = sbn.postTime,
-            replyAction = replyAction,
-            isRead = false
-        )
-        MessageNotificationStore.addOrUpdate(msg)
+            val replyAction = findReplyAction(notification)
+            val msg = IncomingMessage(
+                key = sbn.key,
+                app = app,
+                packageName = sbn.packageName,
+                sender = sender,
+                conversationTitle = conversationTitle,
+                text = messageText,
+                timestampMs = sbn.postTime,
+                replyAction = replyAction,
+                isRead = false
+            )
+            MessageNotificationStore.addOrUpdate(msg)
+        } catch (t: Throwable) {
+            JarvisLogger.w(TAG, "Skipped malformed notification from ${sbn.packageName}", t)
+        }
     }
 
     private fun extractMessageDetails(

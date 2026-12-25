@@ -256,12 +256,14 @@ class JarvisTextToSpeech(
     }
 
     private fun selectBestBritishVoice(voices: List<Voice>): Voice? {
-        val ukVoices = voices.filter { it.locale.language == "en" && it.locale.country == "GB" }
+        val ukVoices = voices.filter { it.locale?.language == "en" && it.locale?.country == "GB" }
         // Prefer offline male-sounding / high-quality GB voice when available
         val offlineUk = ukVoices.filter { !it.isNetworkConnectionRequired }
         val pool = offlineUk.ifEmpty { ukVoices }
-        return pool.firstOrNull { it.name.contains("rjs", true) || it.name.contains("gbd", true) || it.name.contains("gbb", true) || it.name.contains("male", true) }
-            ?: pool.maxByOrNull { it.quality }
+        return pool.firstOrNull {
+            val n = it.name.orEmpty()
+            n.contains("rjs", true) || n.contains("gbd", true) || n.contains("gbb", true) || n.contains("male", true)
+        } ?: pool.maxByOrNull { it.quality }
     }
 
     private fun sanitizeForSpeech(text: String): String {

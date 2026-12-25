@@ -28,15 +28,17 @@ data class DeviceAiCapability(
 class LocalAiEngine(private val context: Context) {
 
     fun inspectCapability(): DeviceAiCapability {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val memInfo = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(memInfo)
-
-        val totalRamGb = memInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
-        val availRamGb = memInfo.availMem / (1024.0 * 1024.0 * 1024.0)
+        val (totalRamGb, availRamGb) = runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memInfo)
+            (memInfo.totalMem / (1024.0 * 1024.0 * 1024.0)) to (memInfo.availMem / (1024.0 * 1024.0 * 1024.0))
+        }.getOrDefault(0.0 to 0.0)
         val cores = Runtime.getRuntime().availableProcessors()
-        val stat = StatFs(context.filesDir.absolutePath)
-        val freeStorageGb = (stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
+        val freeStorageGb = runCatching {
+            val stat = StatFs(context.filesDir.absolutePath)
+            (stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
+        }.getOrDefault(0.0)
 
         val supported = totalRamGb >= 5.5 && freeStorageGb >= 3.0 && cores >= 6
         val recommendation = when {

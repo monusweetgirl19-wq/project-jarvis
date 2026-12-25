@@ -13,27 +13,36 @@ import kotlinx.serialization.json.Json
 
 private val Context.modelRegistryDataStore: DataStore<Preferences> by preferencesDataStore(name = "jarvis_model_registry")
 
-class DataStoreModelPersistence(private val context: Context) : ModelPersistence {
+class DataStoreModelPersistence(context: Context) : ModelPersistence {
 
+    private val appContext = context.applicationContext
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val keyModels = stringPreferencesKey("managed_models_json")
     private val keyLastDiscovery = longPreferencesKey("last_discovery_ms")
 
     override suspend fun loadModels(): List<ManagedModel> {
-        val raw = context.modelRegistryDataStore.data.first()[keyModels] ?: return emptyList()
-        return runCatching { json.decodeFromString<List<ManagedModel>>(raw) }.getOrDefault(emptyList())
+        return runCatching {
+            val raw = appContext.modelRegistryDataStore.data.first()[keyModels] ?: return emptyList()
+            json.decodeFromString<List<ManagedModel>>(raw)
+        }.getOrDefault(emptyList())
     }
 
     override suspend fun saveModels(models: List<ManagedModel>) {
-        val encoded = json.encodeToString(models)
-        context.modelRegistryDataStore.edit { it[keyModels] = encoded }
+        runCatching {
+            val encoded = json.encodeToString(models)
+            appContext.modelRegistryDataStore.edit { it[keyModels] = encoded }
+        }
     }
 
     override suspend fun loadLastDiscoveryMs(): Long {
-        return context.modelRegistryDataStore.data.first()[keyLastDiscovery] ?: 0L
+        return runCatching {
+            appContext.modelRegistryDataStore.data.first()[keyLastDiscovery] ?: 0L
+        }.getOrDefault(0L)
     }
 
     override suspend fun saveLastDiscoveryMs(timestampMs: Long) {
-        context.modelRegistryDataStore.edit { it[keyLastDiscovery] = timestampMs }
+        runCatching {
+            appContext.modelRegistryDataStore.edit { it[keyLastDiscovery] = timestampMs }
+        }
     }
 }

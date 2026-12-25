@@ -192,15 +192,15 @@ fun SettingsScreen(
                         onCheckedChange = { enabled -> onUpdateSettings { it.copy(floatingBubbleEnabled = enabled) } }
                     )
                     ToggleRow(
-                        title = "Hey Cyrus Wake Word (Offline)",
-                        subtitle = "Runs bundled sherpa-onnx Zipformer KWS locally • Uses mic foreground notice",
+                        title = "Hey Cyrus Wake Word (Optional)",
+                        subtitle = "Off by default for stability • Uses local sherpa-onnx KWS + mic foreground notice",
                         checked = settings.wakeWordEnabled,
                         palette = palette,
                         onCheckedChange = { enabled -> onUpdateSettings { it.copy(wakeWordEnabled = enabled) } }
                     )
                     ToggleRow(
                         title = "Screen-Edge Listening Glow",
-                        subtitle = "Gemini-style animated border around screen edges",
+                        subtitle = "Paused in v1.1.1 stability mode to prevent crashes & lag",
                         checked = settings.listeningAnimationEnabled,
                         palette = palette,
                         onCheckedChange = { enabled -> onUpdateSettings { it.copy(listeningAnimationEnabled = enabled) } }

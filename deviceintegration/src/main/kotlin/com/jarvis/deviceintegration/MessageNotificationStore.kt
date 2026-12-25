@@ -215,9 +215,9 @@ object MessageNotificationStore {
             clearPendingReply()
             JarvisLogger.w(TAG, "Reply PendingIntent expired for ${target.app.label}", e)
             ReplySendResult.Failed("That ${target.app.label} notification has expired, so I couldn't send the reply.")
-        } catch (e: Exception) {
-            JarvisLogger.e(TAG, "Failed sending RemoteInput reply", e)
-            ReplySendResult.Failed("Android blocked sending the reply: ${e.message ?: "unknown error"}")
+        } catch (t: Throwable) {
+            JarvisLogger.e(TAG, "Failed sending RemoteInput reply", t)
+            ReplySendResult.Failed("Android blocked sending the reply: ${t.message ?: "unknown error"}")
         }
     }
 

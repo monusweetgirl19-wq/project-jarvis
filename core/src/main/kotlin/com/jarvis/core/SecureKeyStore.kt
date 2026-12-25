@@ -19,7 +19,8 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class SecureKeyStore(context: Context) {
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val lock = Any()
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val _hasApiKey = MutableStateFlow(getApiKey().isNotBlank())
     val hasApiKey: StateFlow<Boolean> = _hasApiKey.asStateFlow()
 
@@ -37,23 +38,25 @@ class SecureKeyStore(context: Context) {
             clearApiKey()
             return
         }
-        try {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
-            val iv = cipher.iv
-            val encrypted = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
-            prefs.edit()
-                .putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
-                .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-                .apply()
-            _hasApiKey.value = true
-        } catch (e: Exception) {
-            JarvisLogger.e(TAG, "Failed to encrypt API key with AndroidKeyStore", e)
-            throw IllegalStateException("Could not securely store API key on this device.", e)
+        synchronized(lock) {
+            try {
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+                val iv = cipher.iv
+                val encrypted = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
+                prefs.edit()
+                    .putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                    .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                    .apply()
+                _hasApiKey.value = true
+            } catch (t: Throwable) {
+                JarvisLogger.e(TAG, "Failed to encrypt API key with AndroidKeyStore", t)
+                throw IllegalStateException("Could not securely store API key on this device.", t)
+            }
         }
     }
 
-    fun getApiKey(): String {
+    fun getApiKey(): String = synchronized(lock) {
         val ivBase64 = prefs.getString(KEY_IV, null) ?: return ""
         val cipherBase64 = prefs.getString(KEY_CIPHERTEXT, null) ?: return ""
         return try {
@@ -62,9 +65,9 @@ class SecureKeyStore(context: Context) {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(128, iv))
             String(cipher.doFinal(encrypted), Charsets.UTF_8)
-        } catch (e: Exception) {
-            JarvisLogger.w(TAG, "Unable to decrypt stored API key; clearing corrupted entry")
-            clearApiKey()
+        } catch (t: Throwable) {
+            JarvisLogger.w(TAG, "Unable to decrypt stored API key; clearing corrupted entry", t)
+            clearApiKeyLocked()
             ""
         }
     }
@@ -79,16 +82,21 @@ class SecureKeyStore(context: Context) {
         }
     }
 
-    fun clearApiKey() {
+    fun clearApiKey() = synchronized(lock) {
+        clearApiKeyLocked()
+    }
+
+    private fun clearApiKeyLocked() {
         prefs.edit().remove(KEY_IV).remove(KEY_CIPHERTEXT).apply()
         _hasApiKey.value = false
     }
 
     private fun getOrCreateSecretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        val existing = runCatching { keyStore.getKey(KEY_ALIAS, null) as? SecretKey }.getOrNull()
         if (existing != null) return existing
 
+        runCatching { keyStore.deleteEntry(KEY_ALIAS) }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(
             KEY_ALIAS,

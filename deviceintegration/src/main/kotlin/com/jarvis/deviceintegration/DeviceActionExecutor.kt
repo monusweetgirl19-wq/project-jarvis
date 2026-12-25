@@ -89,9 +89,10 @@ class DeviceActionExecutor(private val context: Context) {
                 return DeviceExecutionResult(true, "You have no new $label messages right now.")
             }
             val latest = allRecent.first()
+            val appLabel = if (app == MessagingApp.ANY) "WhatsApp or Instagram" else app.label
             return DeviceExecutionResult(
                 true,
-                "No unread ${app.label} messages. The most recent was from ${latest.displaySender()} on ${latest.app.label}: \"${latest.text}\"."
+                "No unread $appLabel messages. The most recent was from ${latest.displaySender()} on ${latest.app.label}: \"${latest.text}\"."
             )
         }
 
@@ -184,8 +185,8 @@ class DeviceActionExecutor(private val context: Context) {
             cm.setTorchMode(torchCameraId, enabled)
             flashlightOn = enabled
             DeviceExecutionResult(true, if (enabled) "Flashlight engaged." else "Flashlight turned off.")
-        } catch (e: Exception) {
-            JarvisLogger.w("DeviceActions", "Torch toggle failed", e)
+        } catch (t: Throwable) {
+            JarvisLogger.w("DeviceActions", "Torch toggle failed", t)
             DeviceExecutionResult(true, "Unable to control the flashlight right now — another app may be using the camera.", succeeded = false)
         }
     }
@@ -209,7 +210,9 @@ class DeviceActionExecutor(private val context: Context) {
     }
 
     fun runDiagnostics(): DeviceExecutionResult {
-        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryIntent = runCatching {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val batteryPct = if (level >= 0 && scale > 0) (level * 100) / scale else -1
@@ -218,14 +221,17 @@ class DeviceActionExecutor(private val context: Context) {
         val tempTenths = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
         val tempStr = if (tempTenths > 0) String.format(Locale.US, "%.1f°C", tempTenths / 10.0) else null
 
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val memInfo = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(memInfo)
-        val availRamGb = memInfo.availMem / (1024.0 * 1024.0 * 1024.0)
-        val totalRamGb = memInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
+        val (availRamGb, totalRamGb) = runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memInfo)
+            (memInfo.availMem / (1024.0 * 1024.0 * 1024.0)) to (memInfo.totalMem / (1024.0 * 1024.0 * 1024.0))
+        }.getOrDefault(0.0 to 0.0)
 
-        val stat = StatFs(context.filesDir.absolutePath)
-        val freeStorageGb = (stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
+        val freeStorageGb = runCatching {
+            val stat = StatFs(context.filesDir.absolutePath)
+            (stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
+        }.getOrDefault(0.0)
 
         val batterySummary = if (batteryPct >= 0) {
             val stateWord = if (charging) "charging" else "on battery"
@@ -270,8 +276,8 @@ class DeviceActionExecutor(private val context: Context) {
                 val preview = if (text.length > 260) text.take(260) + "…" else text
                 DeviceExecutionResult(true, "Your clipboard contains: \"$preview\"")
             }
-        } catch (e: Exception) {
-            JarvisLogger.w("DeviceActions", "Clipboard read denied or failed", e)
+        } catch (t: Throwable) {
+            JarvisLogger.w("DeviceActions", "Clipboard read denied or failed", t)
             DeviceExecutionResult(true, "Android restricted clipboard access. Please open C.Y.R.U.S. first and tap the clipboard button.", succeeded = false)
         }
     }
@@ -281,21 +287,29 @@ class DeviceActionExecutor(private val context: Context) {
         val pm = context.packageManager
 
         val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.queryIntentActivities(launchIntent, PackageManager.ResolveInfoFlags.of(0))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.queryIntentActivities(launchIntent, 0)
+        val apps = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(launchIntent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(launchIntent, 0)
+            }
+        }.getOrDefault(emptyList())
+
+        val labeledApps = apps.mapNotNull { info ->
+            val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+            val label = runCatching { info.loadLabel(pm).toString() }.getOrDefault(pkg)
+            Triple(info, label, pkg)
         }
 
-        val match = apps.firstOrNull {
-            it.loadLabel(pm).toString().equals(normalizedTarget, ignoreCase = true)
-        } ?: apps.firstOrNull {
-            it.loadLabel(pm).toString().lowercase().contains(normalizedTarget)
-        } ?: apps.firstOrNull {
-            normalizedTarget.contains(it.loadLabel(pm).toString().lowercase())
-        } ?: apps.firstOrNull {
-            it.activityInfo.packageName.lowercase().contains(normalizedTarget.replace(" ", ""))
+        val match = labeledApps.firstOrNull { (_, label, _) ->
+            label.equals(normalizedTarget, ignoreCase = true)
+        } ?: labeledApps.firstOrNull { (_, label, _) ->
+            label.lowercase().contains(normalizedTarget)
+        } ?: labeledApps.firstOrNull { (_, label, _) ->
+            normalizedTarget.contains(label.lowercase()) && label.isNotBlank()
+        } ?: labeledApps.firstOrNull { (_, _, pkg) ->
+            pkg.lowercase().contains(normalizedTarget.replace(" ", ""))
         }
 
         if (match == null) {
@@ -307,8 +321,7 @@ class DeviceActionExecutor(private val context: Context) {
             )
         }
 
-        val label = match.loadLabel(pm).toString()
-        val pkg = match.activityInfo.packageName
+        val (_, label, pkg) = match
         val intent = pm.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             ?: return DeviceExecutionResult(true, "I found $label, but Android won't let me launch it.", succeeded = false)
 

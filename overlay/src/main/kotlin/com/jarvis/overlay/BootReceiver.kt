@@ -24,10 +24,10 @@ class BootReceiver : BroadcastReceiver() {
                     JarvisLogger.i("BootReceiver", "Auto-starting C.Y.R.U.S. overlay service on boot")
                     OverlayServiceController.start(context)
                 }
-            } catch (e: Exception) {
-                JarvisLogger.w("BootReceiver", "Failed boot auto-start", e)
+            } catch (t: Throwable) {
+                JarvisLogger.w("BootReceiver", "Failed boot auto-start", t)
             } finally {
-                pendingResult.finish()
+                runCatching { pendingResult.finish() }
             }
         }
     }

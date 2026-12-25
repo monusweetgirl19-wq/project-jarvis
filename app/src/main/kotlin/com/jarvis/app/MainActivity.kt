@@ -171,12 +171,12 @@ class MainActivity : ComponentActivity() {
                                         putExtra(Intent.EXTRA_SUBJECT, "C.Y.R.U.S. Conversation Transcript")
                                         putExtra(Intent.EXTRA_TEXT, transcript)
                                     }
-                                    startActivity(Intent.createChooser(shareIntent, "Export C.Y.R.U.S. Transcript"))
+                                    openActivitySafely(Intent.createChooser(shareIntent, "Export C.Y.R.U.S. Transcript"))
                                 }
                             },
                             onMinimizeToBubble = {
                                 if (!PermissionHelper.hasOverlayPermission(this@MainActivity)) {
-                                    startActivity(PermissionHelper.overlaySettingsIntent(this@MainActivity))
+                                    openActivitySafely(PermissionHelper.overlaySettingsIntent(this@MainActivity))
                                 } else {
                                     app.syncOverlayService()
                                     moveTaskToBack(true)
@@ -226,9 +226,12 @@ class MainActivity : ComponentActivity() {
                                 try {
                                     app.keyStore.saveApiKey(key)
                                     app.setKeyValidationState(null)
-                                    scope.launch { app.verifyStoredKey(key) }
-                                } catch (e: Exception) {
-                                    Toast.makeText(this@MainActivity, e.message ?: "Keystore error", Toast.LENGTH_LONG).show()
+                                    val savedKey = app.keyStore.getApiKey()
+                                    if (savedKey.isNotBlank()) {
+                                        scope.launch { app.verifyStoredKey(savedKey) }
+                                    }
+                                } catch (t: Throwable) {
+                                    Toast.makeText(this@MainActivity, t.message ?: "Keystore error", Toast.LENGTH_LONG).show()
                                 }
                             },
                             onClearApiKey = {
@@ -292,26 +295,26 @@ class MainActivity : ComponentActivity() {
                             },
                             onRequestMicrophone = {
                                 if (permissionState.microphone) {
-                                    startActivity(PermissionHelper.appDetailsSettingsIntent(this@MainActivity))
+                                    openActivitySafely(PermissionHelper.appDetailsSettingsIntent(this@MainActivity))
                                 } else {
-                                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    runCatching { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                                 }
                             },
                             onRequestOverlay = {
-                                startActivity(PermissionHelper.overlaySettingsIntent(this@MainActivity))
+                                openActivitySafely(PermissionHelper.overlaySettingsIntent(this@MainActivity))
                             },
                             onRequestNotifications = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissionState.notifications) {
-                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    runCatching { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                                 } else {
-                                    startActivity(PermissionHelper.appDetailsSettingsIntent(this@MainActivity))
+                                    openActivitySafely(PermissionHelper.appDetailsSettingsIntent(this@MainActivity))
                                 }
                             },
                             onRequestAccessibility = {
-                                startActivity(PermissionHelper.accessibilitySettingsIntent())
+                                openActivitySafely(PermissionHelper.accessibilitySettingsIntent())
                             },
                             onRequestNotificationListener = {
-                                startActivity(PermissionHelper.notificationListenerSettingsIntent())
+                                openActivitySafely(PermissionHelper.notificationListenerSettingsIntent())
                             }
                         )
                     }
@@ -374,6 +377,13 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(JarvisOverlayService.EXTRA_AUTO_LISTEN)
             app.startVoiceListening(playChime = false)
         }
+    }
+
+    private fun openActivitySafely(intent: Intent) {
+        runCatching { startActivity(intent) }
+            .onFailure {
+                Toast.makeText(this, "Could not open that screen on this device.", Toast.LENGTH_SHORT).show()
+            }
     }
 
     private fun readPermissions(): PermissionStatuses {

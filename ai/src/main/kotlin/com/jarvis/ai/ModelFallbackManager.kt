@@ -212,6 +212,10 @@ class ModelFallbackManager(
                     if (result.kind == FailureKind.INVALID_API_KEY) {
                         return Result.failure(SecurityException(result.message))
                     }
+                    // OpenRouter account privacy setting blocks ALL free models — don't lock every model out for 6h.
+                    if (result.httpCode == 404 && result.message.contains("data policy", ignoreCase = true)) {
+                        return Result.failure(IllegalStateException(result.message))
+                    }
 
                     val cooldownMs = computeCooldownMs(result, model.failureCount)
                     val newStatus = when (result.kind) {

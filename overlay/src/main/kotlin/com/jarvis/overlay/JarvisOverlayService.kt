@@ -296,9 +296,13 @@ class JarvisOverlayService : Service() {
         val openIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
-        val contentPending = PendingIntent.getActivity(
-            this, 0, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val contentPending = openIntent?.let {
+            runCatching {
+                PendingIntent.getActivity(
+                    this, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }.getOrNull()
+        }
 
         val activatePending = PendingIntent.getService(
             this, 1,
@@ -326,23 +330,25 @@ class JarvisOverlayService : Service() {
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(contentPending)
+            .apply { if (contentPending != null) setContentIntent(contentPending) }
             .addAction(0, "Speak", activatePending)
             .addAction(0, "Stop", stopPending)
             .build()
     }
 
     private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "C.Y.R.U.S. Assistant Service",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Keeps the floating C.Y.R.U.S. button active."
-            setShowBadge(false)
+        runCatching {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "C.Y.R.U.S. Assistant Service",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Keeps the floating C.Y.R.U.S. button active."
+                setShowBadge(false)
+            }
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(channel)
         }
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(channel)
     }
 
     private fun dpToPx(dp: Float): Int = (dp * resources.displayMetrics.density).toInt()

@@ -1,6 +1,5 @@
 package com.jarvis.settings
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -337,9 +336,9 @@ private fun MemoryEditDialog(
     onDismiss: () -> Unit,
     onSave: (String, String, Boolean) -> Unit
 ) {
-    var content by remember { mutableStateOf(initialContent) }
-    var category by remember { mutableStateOf(initialCategory) }
-    var pinned by remember { mutableStateOf(initialPinned) }
+    var content by remember(initialContent) { mutableStateOf(initialContent) }
+    var category by remember(initialCategory) { mutableStateOf(initialCategory) }
+    var pinned by remember(initialPinned) { mutableStateOf(initialPinned) }
     val categories = listOf("fact", "preference", "person", "note")
 
     AlertDialog(
@@ -382,21 +381,19 @@ private fun MemoryEditDialog(
                         }
                     }
                 }
-                AnimatedVisibility(visible = true) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { pinned = !pinned }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(if (pinned) palette.glow else Color.Transparent)
-                                .border(1.5.dp, palette.glow, CircleShape)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Pin memory (always prioritize)", fontSize = 12.sp, color = palette.textSecondary)
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { pinned = !pinned }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(if (pinned) palette.glow else Color.Transparent)
+                            .border(1.5.dp, palette.glow, CircleShape)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Pin memory (always prioritize)", fontSize = 12.sp, color = palette.textSecondary)
                 }
             }
         },
