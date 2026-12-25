@@ -1,0 +1,71 @@
+name: Build & Release APKs
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew :core:testDebugUnitTest :ai:testDebugUnitTest :memory:testDebugUnitTest :deviceintegration:testDebugUnitTest --no-daemon
+
+      - name: Build universal debug APK
+        run: |
+          ./gradlew :app:assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk JARVIS-debug.apk
+
+      - name: Build slim arm64 debug APK
+        run: |
+          ./gradlew :app:assembleDebug -PabiSplit=arm64 --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk JARVIS-arm64-debug.apk
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-APKs
+          path: |
+            JARVIS-arm64-debug.apk
+            JARVIS-debug.apk
+
+      - name: Publish GitHub Release v1.0.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Project JARVIS v1.0.0
+          files: |
+            JARVIS-arm64-debug.apk
+            JARVIS-debug.apk
+          body: |
+            ## Project JARVIS v1.0.0 — Android AI Assistant
+
+            ### Downloads
+            - **`JARVIS-arm64-debug.apk`** (recommended for modern Android phones & tablets — `arm64-v8a`)
+            - **`JARVIS-debug.apk`** (universal build — `arm64-v8a`, `armeabi-v7a`, `x86_64`)
+
+            ### Quick Setup
+            1. Download and install `JARVIS-arm64-debug.apk` (Android 8.0+ / API 26–35).
+            2. Open JARVIS → tap **Setup** → grant **Microphone**, **Display Over Other Apps**, and **Notifications**.
+            3. Get a free API key at https://openrouter.ai/keys and paste it into **Settings → AI Engine → Save Key**.
+            4. Minimize to the floating Arc Reactor bubble — tap it anytime or say **"Hey Jarvis"**.
