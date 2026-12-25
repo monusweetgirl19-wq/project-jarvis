@@ -22,9 +22,11 @@ import androidx.compose.runtime.setValue
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.core.content.FileProvider
 import com.jarvis.core.AccentPalette
 import com.jarvis.core.CrashReporter
 import com.jarvis.core.JarvisStateHolder
+import com.jarvis.core.LocalLogStore
 import com.jarvis.core.PermissionHelper
 import com.jarvis.deviceintegration.JarvisAccessibilityService
 import com.jarvis.memory.MemoryRepository
@@ -191,6 +193,11 @@ class MainActivity : ComponentActivity() {
                             onDismissCrashReport = {
                                 CrashReporter.clearLastCrash(this@MainActivity)
                                 lastCrashReport = null
+                            },
+                            onShareLogs = { shareLogFile() },
+                            onSaveLogs = {
+                                val msg = saveLogsToDownloads()
+                                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                             }
                         )
                     }
@@ -315,6 +322,15 @@ class MainActivity : ComponentActivity() {
                             },
                             onRequestNotificationListener = {
                                 openActivitySafely(PermissionHelper.notificationListenerSettingsIntent())
+                            },
+                            logFileSizeLabel = LocalLogStore.getFileSizeLabel(this@MainActivity),
+                            onReadLogs = { LocalLogStore.readLogs(this@MainActivity) },
+                            onSaveLogsToDownloads = { saveLogsToDownloads() },
+                            onShareLogFile = { shareLogFile() },
+                            onClearLogs = {
+                                LocalLogStore.clear(this@MainActivity)
+                                CrashReporter.clearLastCrash(this@MainActivity)
+                                lastCrashReport = null
                             }
                         )
                     }
@@ -384,6 +400,41 @@ class MainActivity : ComponentActivity() {
             .onFailure {
                 Toast.makeText(this, "Could not open that screen on this device.", Toast.LENGTH_SHORT).show()
             }
+    }
+
+    private fun saveLogsToDownloads(): String {
+        return LocalLogStore.saveCopyToDownloads(this).fold(
+            onSuccess = { location -> "Saved log file to $location" },
+            onFailure = { err -> "Could not save log file: ${err.message ?: "error"}" }
+        )
+    }
+
+    private fun shareLogFile() {
+        runCatching {
+            val file = LocalLogStore.getLogFile(this)
+            if (!file.exists() || file.length() == 0L) {
+                Toast.makeText(this, "No logs recorded yet.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "C.Y.R.U.S. Diagnostic & Crash Logs")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            openActivitySafely(Intent.createChooser(intent, "Share C.Y.R.U.S. Log File"))
+        }.onFailure {
+            // Safe fallback: share latest log text directly
+            val fallbackText = LocalLogStore.readLogs(this, maxChars = 20_000)
+                .ifBlank { "No logs recorded yet." }
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "C.Y.R.U.S. Diagnostic & Crash Logs")
+                putExtra(Intent.EXTRA_TEXT, fallbackText)
+            }
+            openActivitySafely(Intent.createChooser(intent, "Share C.Y.R.U.S. Logs"))
+        }
     }
 
     private fun readPermissions(): PermissionStatuses {

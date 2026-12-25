@@ -8,6 +8,13 @@ import android.util.Log
 object JarvisLogger {
     private val keyPattern = Regex("(sk-or-[a-zA-Z0-9_-]{8,}|Bearer\\s+[a-zA-Z0-9._-]{12,})")
 
+    @Volatile
+    private var fileSink: ((level: String, tag: String, message: String, throwable: Throwable?) -> Unit)? = null
+
+    fun attachFileSink(sink: (level: String, tag: String, message: String, throwable: Throwable?) -> Unit) {
+        fileSink = sink
+    }
+
     fun sanitize(message: String): String {
         return message.replace(keyPattern, "[REDACTED]")
     }
@@ -17,27 +24,33 @@ object JarvisLogger {
     }
 
     fun i(tag: String, message: String) {
-        safeLog { Log.i("JARVIS/$tag", sanitize(message)) }
+        val clean = sanitize(message)
+        safeLog { Log.i("JARVIS/$tag", clean) }
+        fileSink?.invoke("I", tag, clean, null)
     }
 
     fun w(tag: String, message: String, throwable: Throwable? = null) {
+        val clean = sanitize(message)
         safeLog {
             if (throwable != null) {
-                Log.w("JARVIS/$tag", sanitize(message), throwable)
+                Log.w("JARVIS/$tag", clean, throwable)
             } else {
-                Log.w("JARVIS/$tag", sanitize(message))
+                Log.w("JARVIS/$tag", clean)
             }
         }
+        fileSink?.invoke("W", tag, clean, throwable)
     }
 
     fun e(tag: String, message: String, throwable: Throwable? = null) {
+        val clean = sanitize(message)
         safeLog {
             if (throwable != null) {
-                Log.e("JARVIS/$tag", sanitize(message), throwable)
+                Log.e("JARVIS/$tag", clean, throwable)
             } else {
-                Log.e("JARVIS/$tag", sanitize(message))
+                Log.e("JARVIS/$tag", clean)
             }
         }
+        fileSink?.invoke("E", tag, clean, throwable)
     }
 
     private inline fun safeLog(block: () -> Unit) {

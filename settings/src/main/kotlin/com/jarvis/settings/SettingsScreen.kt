@@ -127,7 +127,12 @@ fun SettingsScreen(
     onRequestOverlay: () -> Unit,
     onRequestNotifications: () -> Unit,
     onRequestAccessibility: () -> Unit,
-    onRequestNotificationListener: () -> Unit
+    onRequestNotificationListener: () -> Unit,
+    logFileSizeLabel: String,
+    onReadLogs: () -> String,
+    onSaveLogsToDownloads: () -> String,
+    onShareLogFile: () -> Unit,
+    onClearLogs: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var apiKeyInput by remember { mutableStateOf("") }
@@ -138,6 +143,10 @@ fun SettingsScreen(
     var showFreeOnlyWarning by remember { mutableStateOf(false) }
     var showClearAllDialog by remember { mutableStateOf(false) }
     var showAllModels by remember { mutableStateOf(false) }
+    var showLogsDialog by remember { mutableStateOf(false) }
+    var logPreviewText by remember { mutableStateOf("") }
+    var logStatusMsg by remember { mutableStateOf<String?>(null) }
+    var currentLogSize by remember(logFileSizeLabel) { mutableStateOf(logFileSizeLabel) }
 
     val customColorChoices = listOf(
         0xFF00E5FFL, 0xFF00BFA5L, 0xFF2979FFL, 0xFF651FFFL,
@@ -689,8 +698,102 @@ fun SettingsScreen(
                 }
             }
 
+            // 7. DIAGNOSTICS & LOGS
+            item {
+                SectionCard("DIAGNOSTICS & LOGS", Icons.Default.Tune, palette) {
+                    Text(
+                        "Local log file: $currentLogSize • API keys are automatically redacted. Never uploaded anywhere.",
+                        fontSize = 11.sp,
+                        color = palette.textSecondary
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                logPreviewText = onReadLogs().ifBlank { "No log entries recorded yet." }
+                                showLogsDialog = true
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.deep),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("View Logs", fontSize = 12.sp) }
+
+                        OutlinedButton(
+                            onClick = onShareLogFile,
+                            border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.5f)),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Share File", fontSize = 12.sp, color = palette.primary) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                logStatusMsg = onSaveLogsToDownloads()
+                            },
+                            border = BorderStroke(1.dp, palette.glow.copy(alpha = 0.5f)),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Save to Downloads", fontSize = 11.sp, color = palette.glow, maxLines = 1) }
+
+                        OutlinedButton(
+                            onClick = {
+                                onClearLogs()
+                                currentLogSize = "0 B"
+                                logStatusMsg = "Local log file cleared."
+                            },
+                            border = BorderStroke(1.dp, palette.warning.copy(alpha = 0.5f))
+                        ) { Text("Clear", fontSize = 11.sp, color = palette.warning) }
+                    }
+                    logStatusMsg?.let { status ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(status, fontSize = 11.sp, color = palette.glow)
+                    }
+                }
+            }
+
             item { Spacer(Modifier.height(32.dp)) }
         }
+    }
+
+    if (showLogsDialog) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        AlertDialog(
+            onDismissRequest = { showLogsDialog = false },
+            containerColor = palette.surfaceElevated,
+            title = { Text("C.Y.R.U.S. Local Logs ($currentLogSize)", color = palette.textPrimary, fontSize = 16.sp) },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .background(palette.deep, RoundedCornerShape(8.dp))
+                        .padding(8.dp)
+                ) {
+                    item {
+                        Text(
+                            logPreviewText,
+                            color = palette.textPrimary,
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("C.Y.R.U.S. Logs", logPreviewText))
+                        android.widget.Toast.makeText(context, "Logs copied", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.deep)
+                ) { Text("Copy") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogsDialog = false }) {
+                    Text("Close", color = palette.textSecondary)
+                }
+            }
+        )
     }
 
     if (showFreeOnlyWarning) {

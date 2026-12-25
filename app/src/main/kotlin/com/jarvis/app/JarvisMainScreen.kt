@@ -120,7 +120,9 @@ fun JarvisMainScreen(
     onOpenSettings: () -> Unit,
     onDismissFallbackNotice: () -> Unit,
     onDismissError: () -> Unit,
-    onDismissCrashReport: () -> Unit
+    onDismissCrashReport: () -> Unit,
+    onShareLogs: () -> Unit,
+    onSaveLogs: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -377,6 +379,23 @@ fun JarvisMainScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                "Save Full Log File",
+                                color = palette.glow,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable { onSaveLogs() }
+                            )
+                            Text(
+                                "Share Log File",
+                                color = palette.primary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable { onShareLogs() }
+                            )
                         }
                     }
                 }

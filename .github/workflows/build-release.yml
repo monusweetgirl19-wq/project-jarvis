@@ -55,23 +55,22 @@ jobs:
             CYRUS-arm64-debug.apk
             CYRUS-debug.apk
 
-      - name: Publish GitHub Release v1.1.2
+      - name: Publish GitHub Release v1.1.3
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.2
-          name: C.Y.R.U.S. v1.1.2 (Critical Crash Fix — SpeechRecognizer StackOverflow)
+          tag_name: v1.1.3
+          name: C.Y.R.U.S. v1.1.3 (Voice Crash Fix + Local Log File Export)
           files: |
             CYRUS-arm64-debug.apk
             CYRUS-debug.apk
           body: |
-            ## C.Y.R.U.S. v1.1.2 — Critical Voice Crash Fix
+            ## C.Y.R.U.S. v1.1.3 — Voice Crash Fix + Local Logs File
 
-            Thanks to the new in-app **Crash Reporter**, we pinpointed the exact crash immediately!
-
-            ### Root Cause & Fix
-            - **Fixed `StackOverflowError` in `JarvisSpeechRecognizer`**: Inside Android's `RecognitionListener`, `onRmsChanged(normalized)` (plus `onEndOfSpeech`, `onError`, and `onResults`) accidentally resolved to the listener's own `onRmsChanged(Float)` override instead of the outer callback lambda, causing infinite recursion the instant voice listening started.
-            - Qualified all callback invocations (`this@JarvisSpeechRecognizer.onRmsChanged.invoke(...)` and `this@JarvisSpeechRecognizer.onError.invoke(...)`) and verified the compiled bytecode directly.
-            - Includes all `v1.1.1` Stability Mode fixes, minimal static UI, OpenRouter key sanitization + 404 privacy hint, and local Crash Reporter.
+            ### What's Fixed & Added
+            - **Fixed `StackOverflowError` in `JarvisSpeechRecognizer`**: Qualified `onRmsChanged` and `onError` callbacks inside `RecognitionListener` so voice listening no longer recurses infinitely (verified directly in JVM bytecode).
+            - **Persistent Rolling Local Log File (`filesDir/logs/cyrus_logs.txt`)**: Records device info, app lifecycle events, warnings, errors, OpenRouter diagnostics, wake-word errors, and **every uncaught crash** across sessions (256 KB rolling cap, API keys & Bearer tokens automatically redacted).
+            - **One-Tap Log Export**: Open **Settings → Diagnostics & Logs** (or use the crash banner) to **View Logs**, **Save to Downloads** (zero permissions on Android 10+), **Share File** (via scoped `FileProvider`), **Copy**, or **Clear**.
+            - Includes all `v1.1.1` Stability Mode fixes (no flashy animations, upgrade reset turning wake word off by default, off-main-thread TTS, KeyStore locking, and OpenRouter 404 data-policy fix).
 
             ### Downloads
             - **`CYRUS-arm64-debug.apk`** (recommended for modern Android phones & tablets — `arm64-v8a`)

@@ -15,6 +15,7 @@ import com.jarvis.core.JarvisCommand
 import com.jarvis.core.JarvisLogger
 import com.jarvis.core.JarvisPrompts
 import com.jarvis.core.JarvisStateHolder
+import com.jarvis.core.LocalLogStore
 import com.jarvis.core.NetworkMonitor
 import com.jarvis.core.PermissionHelper
 import com.jarvis.core.SecureKeyStore
@@ -79,7 +80,8 @@ class JarvisApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Install local crash logger first so any unexpected crash can be viewed in-app
+        // Start persistent sanitized local log file & crash logger first
+        LocalLogStore.init(this, BuildConfig.VERSION_NAME)
         CrashReporter.install(this)
         instance = this
 

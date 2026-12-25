@@ -26,6 +26,7 @@ object CrashReporter {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching {
+                LocalLogStore.writeCrash(appContext, thread.name, throwable)
                 val sw = StringWriter()
                 throwable.printStackTrace(PrintWriter(sw))
                 val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
